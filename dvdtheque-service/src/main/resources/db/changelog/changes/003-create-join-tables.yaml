@@ -1,0 +1,80 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-create-film-acteur
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            tableExists:
+              schemaName: dvdtheque-service
+              tableName: film_acteur
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE "dvdtheque-service".film_acteur (
+                  film_id int8 NOT NULL,
+                  acteur_id int8 NOT NULL,
+                  CONSTRAINT film_acteur_pkey PRIMARY KEY (film_id, acteur_id),
+                  CONSTRAINT film_acteur_acteur_id_fkey FOREIGN KEY (acteur_id) REFERENCES "dvdtheque-service".personne(id),
+                  CONSTRAINT film_acteur_film_id_fkey FOREIGN KEY (film_id) REFERENCES "dvdtheque-service".film(id)
+              );
+
+  - changeSet:
+      id: 003-create-film-critiques-presse
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            tableExists:
+              schemaName: dvdtheque-service
+              tableName: film_critiques_presse
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE "dvdtheque-service".film_critiques_presse (
+                  film_id int8 NOT NULL,
+                  critiques_presse_id int8 NOT NULL,
+                  CONSTRAINT film_critiques_presse_pkey PRIMARY KEY (film_id, critiques_presse_id),
+                  CONSTRAINT film_critiques_presse_critiques_presse_id_fkey FOREIGN KEY (critiques_presse_id) REFERENCES "dvdtheque-service".critiques_presse(id),
+                  CONSTRAINT film_critiques_presse_film_id_fkey FOREIGN KEY (film_id) REFERENCES "dvdtheque-service".film(id)
+              );
+
+  - changeSet:
+      id: 003-create-film-genre
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            tableExists:
+              schemaName: dvdtheque-service
+              tableName: film_genre
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE "dvdtheque-service".film_genre (
+                  film_id int8 NOT NULL,
+                  genre_id int8 NOT NULL,
+                  CONSTRAINT film_genre_pkey PRIMARY KEY (film_id, genre_id),
+                  CONSTRAINT film_genre_film_id_fkey FOREIGN KEY (film_id) REFERENCES "dvdtheque-service".film(id),
+                  CONSTRAINT film_genre_genre_id_fkey FOREIGN KEY (genre_id) REFERENCES "dvdtheque-service".genre(id)
+              );
+
+  - changeSet:
+      id: 003-create-film-realisateur
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            tableExists:
+              schemaName: dvdtheque-service
+              tableName: film_realisateur
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE "dvdtheque-service".film_realisateur (
+                  film_id int8 NOT NULL,
+                  realisateur_id int8 NOT NULL,
+                  CONSTRAINT film_realisateur_pkey PRIMARY KEY (film_id, realisateur_id),
+                  CONSTRAINT film_realisateur_film_id_fkey FOREIGN KEY (film_id) REFERENCES "dvdtheque-service".film(id),
+                  CONSTRAINT film_realisateur_realisateur_id_fkey FOREIGN KEY (realisateur_id) REFERENCES "dvdtheque-service".personne(id)
+              );

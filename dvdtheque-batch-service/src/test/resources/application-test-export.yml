@@ -1,0 +1,65 @@
+spring:
+  liquibase:
+    enabled: false
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=PostgreSQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: sa
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  batch:
+    job:
+      enabled: false
+
+eureka:
+  client:
+    enabled: false
+
+batch:
+  export:
+    cron: 0 16 22 * * ?
+  save:
+    nb:
+      acteurs: 12
+
+csv:
+  dvd:
+    file:
+      name:
+        import: src/test/resources/ListeDvd.csv
+rippedFlagTasklet:
+  from:
+    file: true
+retrieve:
+  date:
+    insertion: false
+excel:
+  dvd:
+    file:
+      path:
+        export: src/test/export/
+      name:
+        export: export.xlsx
+
+dvd:
+  file:
+    path: G:/films
+  
+export.cron: 0 10 20 * * ?
+
+dvdtheque-service:
+  url: http://fake/dvdtheque-service
+  films: /films
+  transformTmdbFilmToDvdThequeFilm: /transformTmdbFilmToDvdThequeFilm/tmdb
+  cleanAllFilms: /films/cleanAllfilms
+  buildDvd: /films/buildDvd
+  saveFilm: /films/saveProcessedFilm
+
+tmdb-service:
+  url: http://fake/dvdtheque-tmdb-service
+  byTitle: /retrieveTmdbFilmListByTitle/byTitle
+  release-date: /retrieveTmdbFrReleaseDate/byTmdbId
+  get-credits: /retrieveTmdbCredits/byTmdbId
+  get-results: /retrieveTmdbFilm/byTmdbId
