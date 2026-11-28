@@ -1,0 +1,32 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-idx-critiquepresse-fiche-film-id
+      author: allocine
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-allocine-service
+              tableName: critiquepresse
+              indexName: idx_critiquepresse_fiche_film_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_critiquepresse_fiche_film_id
+                  ON "dvdtheque-allocine-service".critiquepresse (fiche_film_id);
+
+  - changeSet:
+      id: 003-idx-fichefilm-allocine-film-id
+      author: allocine
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-allocine-service
+              tableName: fichefilm
+              indexName: idx_fichefilm_allocine_film_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_fichefilm_allocine_film_id
+                  ON "dvdtheque-allocine-service".fichefilm (allocine_film_id);

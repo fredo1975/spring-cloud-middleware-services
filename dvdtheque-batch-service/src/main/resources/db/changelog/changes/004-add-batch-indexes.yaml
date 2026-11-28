@@ -1,0 +1,64 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-idx-batch-job-execution-job-instance-id
+      author: batch
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-batch-service
+              tableName: batch_job_execution
+              indexName: idx_batch_job_exec_job_instance_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_batch_job_exec_job_instance_id
+                  ON "dvdtheque-batch-service".batch_job_execution (job_instance_id);
+
+  - changeSet:
+      id: 004-idx-batch-job-execution-status-create-time
+      author: batch
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-batch-service
+              tableName: batch_job_execution
+              indexName: idx_batch_job_exec_status_create_time
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_batch_job_exec_status_create_time
+                  ON "dvdtheque-batch-service".batch_job_execution (status, create_time);
+
+  - changeSet:
+      id: 004-idx-batch-job-execution-params-job-execution-id
+      author: batch
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-batch-service
+              tableName: batch_job_execution_params
+              indexName: idx_batch_job_exec_params_job_exec_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_batch_job_exec_params_job_exec_id
+                  ON "dvdtheque-batch-service".batch_job_execution_params (job_execution_id);
+
+  - changeSet:
+      id: 004-idx-batch-step-execution-job-execution-id
+      author: batch
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-batch-service
+              tableName: batch_step_execution
+              indexName: idx_batch_step_exec_job_exec_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_batch_step_exec_job_exec_id
+                  ON "dvdtheque-batch-service".batch_step_execution (job_execution_id);

@@ -1,6 +1,6 @@
 -- DROP SCHEMA "dvdtheque-service";
 
-CREATE SCHEMA "dvdtheque-service" AUTHORIZATION dvdtheque;
+CREATE SCHEMA "dvdtheque-service" AUTHORIZATION dvdtheque_user;
 
 -- DROP SEQUENCE "dvdtheque-service".critiques_presse_id_seq;
 
