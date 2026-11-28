@@ -2,7 +2,6 @@ package fr.bluechipit.dvdtheque.batch.configuration;
 
 import enums.DvdFormat;
 import enums.FilmOrigine;
-import jakarta.jms.Topic;
 import model.Dvd;
 import model.Film;
 import model.Personne;
@@ -11,23 +10,23 @@ import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.configuration.support.MapJobRegistry;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
-import org.springframework.batch.core.launch.support.TaskExecutorJobLauncher;
+import org.springframework.batch.core.launch.support.TaskExecutorJobOperator;
 import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jms.core.JmsTemplate;
-import org.springframework.jms.support.converter.SimpleMessageConverter;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -41,144 +40,134 @@ import org.springframework.web.client.RestTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Calendar;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 
-
 @ActiveProfiles("test-export")
 @SpringBootTest
 @WithMockUser(roles = "user")
+@Import(TestSecurityConfig.class)
 public class BatchExportFilmsConfigurationTest {
-	protected Logger logger = LoggerFactory.getLogger(BatchExportFilmsConfigurationTest.class);
+
+	private static final Logger logger = LoggerFactory.getLogger(BatchExportFilmsConfigurationTest.class);
+
 	@Autowired
 	@Qualifier(value = "runExportFilmsJob")
-	private Job						job;
-	
+	private Job job;
+
 	@Autowired
-	private RestTemplate 			restTemplate;
-	
-	@Autowired
-	private JobRepository 			jobRepository;
+	private JobRepository jobRepository;
 
 	@MockitoBean
-	AuthorizedClientServiceOAuth2AuthorizedClientManager authorizedClientServiceAndManager;
-	
-	private Film buildfilm() {
+	private RestTemplate restTemplate;
+
+	@MockitoBean
+	private AuthorizedClientServiceOAuth2AuthorizedClientManager authorizedClientServiceAndManager;
+
+	private Film buildFilm() {
 		Film film = new Film();
-		film.setAnnee(2012);
-		film.setId(1l);
-		film.setDvd(new Dvd());
-		film.getDvd().setAnnee(2013);
-		film.getDvd().setDateRip(LocalDate.of(2013,8,1));
-		film.getDvd().setFormat(DvdFormat.DVD);
-		film.getDvd().setRipped(true);
-		film.getDvd().setZone(2);
-		film.setDateInsertion(LocalDate.of(2013,10,1));
-		film.setActeur(new HashSet<Personne>());
-		Personne act1 = new Personne();
-		act1.setId(1l);
-		act1.setNom("Tom Cruise");
-		film.getActeur().add(act1);
-		Personne real = new Personne();
-		real.setId(2l);
-		real.setNom("David Lynch");
-		film.setRealisateur(new HashSet<Personne>());
-		film.getRealisateur().add(real);
+		film.setId(1L);
 		film.setTitre("film");
+		film.setAnnee(2012);
 		film.setOrigine(FilmOrigine.DVD);
-		film.setTmdbId(1l);
+		film.setTmdbId(1L);
 		film.setVu(false);
+		film.setDateInsertion(LocalDate.of(2013, 10, 1));
+
+		Dvd dvd = new Dvd();
+		dvd.setAnnee(2013);
+		dvd.setDateRip(LocalDate.of(2013, 8, 1));
+		dvd.setFormat(DvdFormat.DVD);
+		dvd.setRipped(true);
+		dvd.setZone(2);
+		film.setDvd(dvd);
+
+		Personne actor = new Personne();
+		actor.setId(1L);
+		actor.setNom("Tom Cruise");
+		film.setActeur(new HashSet<>(List.of(actor)));
+
+		Personne director = new Personne();
+		director.setId(2L);
+		director.setNom("David Lynch");
+		film.setRealisateur(new HashSet<>(List.of(director)));
+
 		return film;
 	}
+
 	@SuppressWarnings("unchecked")
 	@Test
 	public void launchExportFilmsJob() throws Exception {
-		List<Film> l = new ArrayList<>();
-		l.add(buildfilm());
-        ResponseEntity<List<Film>> filmList = new ResponseEntity<List<Film>>(l,HttpStatus.ACCEPTED);
+		List<Film> films = List.of(buildFilm());
+		ResponseEntity<List<Film>> filmResponse = new ResponseEntity<>(films, HttpStatus.ACCEPTED);
 
 		OAuth2AuthorizedClient authorizedClient = new OAuth2AuthorizedClient(
 				ClientRegistration
-						.withRegistrationId("myRemoteService")
+						.withRegistrationId("keycloak")
 						.clientId("dvdtheque")
 						.clientSecret("sd")
 						.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-						.tokenUri("sd")
+						.tokenUri("http://localhost:8080/auth/realms/dvdtheque/protocol/openid-connect/token")
 						.build(),
-				"some-keycloak",
-				new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
+				"batch",
+				new OAuth2AccessToken(
+						OAuth2AccessToken.TokenType.BEARER,
 						"c29tZS10b2tlbg==",
 						Instant.now().minus(Duration.ofMinutes(1)),
-						Instant.now().plus(Duration.ofMinutes(4))));
+						Instant.now().plus(Duration.ofMinutes(4))
+				)
+		);
 
 		Mockito.when(authorizedClientServiceAndManager.authorize(any())).thenReturn(authorizedClient);
+		Mockito.when(restTemplate.exchange(
+						Mockito.any(String.class),
+						Mockito.<HttpMethod>any(),
+						Mockito.<HttpEntity<?>>any(),
+						Mockito.any(ParameterizedTypeReference.class)))
+				.thenReturn(filmResponse);
 
-        Mockito.when(restTemplate.exchange(Mockito.any(String.class),
-        		Mockito.<HttpMethod> any(),
-                Mockito.<HttpEntity<?>> any(),
-    			Mockito.any(ParameterizedTypeReference.class)))
-        .thenReturn(filmList);
-		Calendar c = Calendar.getInstance();
-		JobParametersBuilder builder = new JobParametersBuilder();
-		builder.addDate("TIMESTAMP", c.getTime());
-		JobParameters jobParameters = builder.toJobParameters();
-		TaskExecutorJobLauncher jobLauncher = new TaskExecutorJobLauncher();
-		jobLauncher.setJobRepository(jobRepository);
-		jobLauncher.afterPropertiesSet();
-		JobExecution jobExecution = jobLauncher.run(job, jobParameters);
+		JobParameters jobParameters = new JobParametersBuilder()
+				.addDate("TIMESTAMP", new Date())
+				.toJobParameters();
+
+		TaskExecutorJobOperator jobOperator = new TaskExecutorJobOperator();
+		jobOperator.setJobRepository(jobRepository);
+		jobOperator.setJobRegistry(new MapJobRegistry());
+		jobOperator.afterPropertiesSet();
+
+		JobExecution jobExecution = jobOperator.start(job, jobParameters);
+
+		jobExecution.getAllFailureExceptions()
+				.forEach(ex -> logger.error("Job failure: {}", ex, ex));
+
+		for (StepExecution step : jobExecution.getStepExecutions()) {
+			logger.info(
+					"Step '{}' -> status={}, exitCode={}, readCount={}, writeCount={}, exitDesc='{}'",
+					step.getStepName(),
+					step.getStatus(),
+					step.getExitStatus().getExitCode(),
+					step.getReadCount(),
+					step.getWriteCount(),
+					step.getExitStatus().getExitDescription()
+			);
+			step.getFailureExceptions()
+					.forEach(ex -> logger.error("Step failure in {}: {}", step.getStepName(), ex, ex));
+		}
+
+		Map<String, BatchStatus> stepStatuses = jobExecution.getStepExecutions().stream()
+				.collect(Collectors.toMap(
+						StepExecution::getStepName,
+						StepExecution::getStatus,
+						(first, second) -> second
+				));
+
+		assertEquals(BatchStatus.COMPLETED, stepStatuses.get("exportFilms"));
 		assertEquals(BatchStatus.COMPLETED, jobExecution.getStatus());
 	}
-	
-	@Bean
-	JmsTemplate jmsTemplate() {
-		JmsTemplate jmsTemplate = Mockito.mock(JmsTemplate.class);
-		Mockito.when(jmsTemplate.getMessageConverter()).thenReturn(new SimpleMessageConverter());
-		return jmsTemplate;
-	}
-
-	@Bean
-	Topic topic() {
-		return Mockito.mock(Topic.class);
-	}
-
-	/*
-	@Bean
-	ClientRegistration dvdthequeClientRegistration(
-			@Value("${spring.security.oauth2.client.provider.keycloak.token-uri}") String token_uri,
-			@Value("${spring.security.oauth2.client.registration.keycloak.client-secret}") String client_secret,
-			@Value("${spring.security.oauth2.client.registration.keycloak.authorization-grant-type}") String authorizationGrantType) {
-		return ClientRegistration.withRegistrationId("keycloak").tokenUri(token_uri).clientId("dvdtheque-api")
-				.clientSecret(client_secret).authorizationGrantType(new AuthorizationGrantType(authorizationGrantType))
-				.build();
-	}
-
-	@Bean
-	AuthorizedClientServiceOAuth2AuthorizedClientManager clientManager(ClientRegistration dvdthequeClientRegistration) {
-		ClientRegistrationRepository clientRegistrationRepository = new InMemoryClientRegistrationRepository(
-				dvdthequeClientRegistration);
-		Map<OAuth2AuthorizedClientId, OAuth2AuthorizedClient> authorizedClients = new HashMap<>();
-		authorizedClients.put(new OAuth2AuthorizedClientId("keycloak", "batch"),
-				new OAuth2AuthorizedClient(dvdthequeClientRegistration, "batch",
-						new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "cscs", Instant.now(), Instant.MAX)));
-		OAuth2AuthorizedClientService authorizedClientService = new InMemoryOAuth2AuthorizedClientService(
-				clientRegistrationRepository, authorizedClients);
-		return new AuthorizedClientServiceOAuth2AuthorizedClientManager(clientRegistrationRepository,
-				authorizedClientService);
-	}
-
-	@Bean(name = "dataSource")
-	public DataSource dataSource() {
-	    EmbeddedDatabaseBuilder builder = new EmbeddedDatabaseBuilder();
-	    return builder.setType(EmbeddedDatabaseType.HSQL)
-	      .addScript("classpath:org/springframework/batch/core/schema-drop-hsqldb.sql")
-	      .addScript("classpath:org/springframework/batch/core/schema-hsqldb.sql")
-	      .build();
-	}
-	 */
-
 }

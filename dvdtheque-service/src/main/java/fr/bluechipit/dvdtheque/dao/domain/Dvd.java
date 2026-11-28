@@ -20,7 +20,8 @@ public class Dvd {
 	@Column(name = "date_rip")
 	private LocalDate dateRip;
 	@Column(name = "format")
-	private DvdFormat format;
+	@Enumerated(EnumType.STRING)
+    private DvdFormat format;
 	@Column(name = "ripped")
 	private boolean ripped;
 	

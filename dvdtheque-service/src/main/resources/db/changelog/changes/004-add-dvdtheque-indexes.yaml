@@ -1,0 +1,128 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-idx-film-dvd-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film
+              indexName: idx_film_dvd_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_dvd_id
+                  ON "dvdtheque-service".film (dvd_id);
+
+  - changeSet:
+      id: 004-idx-film-tmdb-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film
+              indexName: idx_film_tmdb_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_tmdb_id
+                  ON "dvdtheque-service".film (tmdb_id);
+
+  - changeSet:
+      id: 004-idx-film-allocine-fiche-film-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film
+              indexName: idx_film_allocine_fiche_film_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_allocine_fiche_film_id
+                  ON "dvdtheque-service".film (allocine_fiche_film_id);
+
+  - changeSet:
+      id: 004-idx-genre-tmdb-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: genre
+              indexName: idx_genre_tmdb_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_genre_tmdb_id
+                  ON "dvdtheque-service".genre (tmdb_id);
+
+  - changeSet:
+      id: 004-idx-film-acteur-acteur-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film_acteur
+              indexName: idx_film_acteur_acteur_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_acteur_acteur_id
+                  ON "dvdtheque-service".film_acteur (acteur_id);
+
+  - changeSet:
+      id: 004-idx-film-critiques-presse-critiques-presse-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film_critiques_presse
+              indexName: idx_film_critiques_presse_critiques_presse_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_critiques_presse_critiques_presse_id
+                  ON "dvdtheque-service".film_critiques_presse (critiques_presse_id);
+
+  - changeSet:
+      id: 004-idx-film-genre-genre-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film_genre
+              indexName: idx_film_genre_genre_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_genre_genre_id
+                  ON "dvdtheque-service".film_genre (genre_id);
+
+  - changeSet:
+      id: 004-idx-film-realisateur-realisateur-id
+      author: dvdtheque
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              schemaName: dvdtheque-service
+              tableName: film_realisateur
+              indexName: idx_film_realisateur_realisateur_id
+      changes:
+        - sql:
+            sql: |
+              CREATE INDEX idx_film_realisateur_realisateur_id
+                  ON "dvdtheque-service".film_realisateur (realisateur_id);
