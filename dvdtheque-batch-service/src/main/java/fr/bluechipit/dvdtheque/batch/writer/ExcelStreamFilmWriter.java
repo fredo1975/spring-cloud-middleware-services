@@ -11,6 +11,7 @@ import org.apache.poi.xssf.streaming.SXSSFCell;
 import org.apache.poi.xssf.streaming.SXSSFRow;
 import org.apache.poi.xssf.streaming.SXSSFSheet;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.infrastructure.item.Chunk;
@@ -26,10 +27,10 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.WritableResource;
 
 import java.io.*;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
-import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
@@ -53,33 +54,62 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
 	public ExcelStreamFilmWriter() {
 		
 	}
-	
+
 	@Override
-	public void open(ExecutionContext executionContext) throws ItemStreamException {
-		String fileName = environment.getRequiredProperty(EXCEL_DVD_FILE_PATH_EXPORT)+"ListeDvdExport-"+new Date().getTime()+"-TOUS.xlsx";
-    	this.resource = new FileSystemResource(fileName);
-    	this.workBook = this.getWorkBook();
-		this.initSheet(this.workBook);
+	public void open(@NonNull ExecutionContext executionContext) throws ItemStreamException {
+		try {
+			String fileName = environment.getRequiredProperty(
+					EXCEL_DVD_FILE_PATH_EXPORT
+			) + "ListeDvdExport-" + System.currentTimeMillis() + "-TOUS.xlsx";
+
+			Path outputPath = Paths.get(fileName).toAbsolutePath();
+
+			// Create parent directories if they don't exist
+			Files.createDirectories(outputPath.getParent());
+
+			this.resource = new FileSystemResource(outputPath);
+			this.workBook = new SXSSFWorkbook(1);
+
+			this.initSheet(this.workBook);
+
+		} catch (IOException e) {
+			throw new ItemStreamException("Unable to initialize Excel export", e);
+		}
 	}
 
 	@Override
-	public void update(ExecutionContext executionContext) throws ItemStreamException {
+	public void update(@NonNull ExecutionContext executionContext) throws ItemStreamException {
 		
 	}
 
 	@Override
 	public void close() throws ItemStreamException {
-		if (this.workBook == null || this.row == null) {
-	        return;
-	    }
-	    try (BufferedOutputStream bos = new BufferedOutputStream(resource.getOutputStream())) {
-	    	this.workBook.write(bos);
-	        bos.flush();
-	        this.workBook.close();
-	    } catch (IOException ex) {
-	        throw new ItemStreamException("Error writing to output file", ex);
-	    }
-	    this.setRow(null);
+		if (this.workBook == null) {
+			return;
+		}
+
+		try {
+			if (this.row != null) {
+				try (BufferedOutputStream bos =
+							 new BufferedOutputStream(resource.getOutputStream())) {
+
+					this.workBook.write(bos);
+					bos.flush();
+				}
+			}
+		} catch (IOException ex) {
+			throw new ItemStreamException("Error writing to output file", ex);
+		} finally {
+			try {
+				this.workBook.close();
+				this.workBook.dispose();
+			} catch (IOException ex) {
+				logger.error("Error closing Excel workbook", ex);
+			}
+
+			this.workBook = null;
+			this.setRow(null);
+		}
 	}
 	
 	@Bean
@@ -101,17 +131,15 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
     public Workbook createSheetFromFile(File f) throws EncryptedDocumentException, IOException {
     	return WorkbookFactory.create(f);
     }
-    public SXSSFRow getRow() {
-		return this.row;
-	}
-    public void setRow(SXSSFRow row) {
+
+	public void setRow(SXSSFRow row) {
 		this.row = row;
 	}
 	public void createHeaderRow() {
     	addRow();
-    	for(int i=0;i<EXCEL_HEADER_TAB.length;i++) {
-    		addCell(EXCEL_HEADER_TAB[i]);
-    	}
+        for (String s : EXCEL_HEADER_TAB) {
+            addCell(s);
+        }
     }
 	private void addRow() {
 		this.row = this.sheet.createRow(currentRowNumber);
@@ -124,44 +152,42 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
         this.currentColumnNumber++;
     }
 
-    private String printPersonnes(final Set<Personne> personnes, final String separator) {
+    private String printPersonnes(final Set<Personne> personnes) {
 		if (CollectionUtils.isNotEmpty(personnes)) {
 			StringBuilder sb = new StringBuilder();
 			personnes.forEach(real -> {
-				sb.append(real.getNom()).append(separator);
+				sb.append(real.getNom()).append(",");
 			});
-			return StringUtils.chomp(sb.toString(), separator);
+			return StringUtils.chomp(sb.toString(), ",");
 		}
 		return StringUtils.EMPTY;
 	}
     public void writeBook(Film film) {
         addRow();
         // 0
-        addCell(printPersonnes(film.getRealisateur(),","));
+        addCell(printPersonnes(film.getRealisateur()));
         // 1
         addCell(film.getTitre());
         // 2
-        addCell(film.getAnnee().toString());
-        // 3
-        addCell(printPersonnes(film.getActeur(),","));
+		addCell(film.getAnnee() != null ? film.getAnnee().toString() : "");
+		// 3
+        addCell(printPersonnes(film.getActeur()));
         // 4
         addCell(film.getOrigine()!=null?film.getOrigine().name():StringUtils.EMPTY);
         // 5
-        addCell(film.getTmdbId().toString());
+		addCell(film.getTmdbId() != null ? film.getTmdbId().toString() : "");
         // 6
         addCell(film.isVu()?"oui":"non");
 		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
         // 7
         if(film.getDateVue() != null) {
-
         	addCell(film.getDateVue().format(formatter));
         }else {
         	addCell("");
         }
         // 8
         if(film.getDateInsertion() != null) {
-        	DateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
-        	addCell(film.getDateInsertion().format(formatter));
+            addCell(film.getDateInsertion().format(formatter));
         }else {
         	addCell("");
         }
@@ -182,7 +208,6 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
             
             // 11
             if(film.getDvd().isRipped() && film.getDvd().getDateRip() != null) {
-            	DateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
                 addCell(film.getDvd().getDateRip().format(formatter));
             }else {
             	addCell("");
@@ -195,7 +220,6 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
             }
             // 13
             if(film.getDateSortieDvd() != null) {
-            	DateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
                 addCell(film.getDateSortieDvd().format(formatter));
             }else {
             	addCell("");
@@ -204,75 +228,54 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
     }
     public SXSSFWorkbook createSXSSFWorkbookFromFilmList(List<Film> list) throws IOException {
     	SXSSFWorkbook workBook = new SXSSFWorkbook(1);
-	    try{
-	    	initSheet(workBook);
-	    	setRow(null);
-	    	for(Film film : list) {
-	    		writeBook(film);
-	    	}
-		}finally {
-            if (null != workBook) {
-                try {
-                	workBook.close();
-                } catch (IOException eio) {
-                    logger.error("Error Occurred while exporting to XLS ", eio);
-                    throw eio;
-                }
+        try (workBook) {
+            initSheet(workBook);
+            setRow(null);
+            for (Film film : list) {
+                writeBook(film);
             }
         }
 	    return workBook;
     }
     public byte[] createByteContentFromFilmList(List<Film> list) throws IOException {
-    	byte[] excelContent = null;
-	    SXSSFWorkbook workBook = new SXSSFWorkbook(1);
-	    try{
-	    	initSheet(workBook);
-	    	setRow(null);
-	    	for(Film film : list) {
-	    		writeBook(film);
-	    	}
-	    	ByteArrayOutputStream baos = new ByteArrayOutputStream();
-	    	workBook.write(baos);
-	    	excelContent = baos.toByteArray();
-	    }finally {
-            if (null != workBook) {
-                try {
-                	workBook.close();
-                } catch (IOException eio) {
-                    logger.error("Error Occurred while exporting to XLS ", eio);
-                    throw eio;
-                }
+    	byte[] excelContent;
+        try (SXSSFWorkbook workBook = new SXSSFWorkbook(1)) {
+            initSheet(workBook);
+            setRow(null);
+            for (Film film : list) {
+                writeBook(film);
             }
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            workBook.write(baos);
+            excelContent = baos.toByteArray();
         }
 	    return excelContent;
     }
     
-    public String createCsvFromExcel(Workbook workBook) throws IOException {
+    public String createCsvFromExcel(Workbook workBook) {
     	Sheet selSheet = workBook.getSheetAt(0);
-    	StringBuffer sb = new StringBuffer();
-        Iterator<Row> rowIterator = selSheet.iterator();
-        while (rowIterator.hasNext()) {
-            Row row = rowIterator.next();
+    	StringBuilder sb = new StringBuilder();
+        for (Row row : selSheet) {
             Iterator<Cell> cellIterator = row.cellIterator();
             boolean newLine = true;
             while (cellIterator.hasNext()) {
                 Cell cell = cellIterator.next();
-                if(newLine) {
-                	newLine = !newLine;
-                }else {
-                	sb.append(";");
+                if (newLine) {
+                    newLine = false;
+                } else {
+                    sb.append(";");
                 }
                 switch (cell.getCellType()) {
-                case STRING:
-                    sb.append(cell.getStringCellValue());
-                    break;
-                case NUMERIC:
-                    sb.append(cell.getNumericCellValue());
-                    break;
-                case BOOLEAN:
-                    sb.append(cell.getBooleanCellValue());
-                    break;
-                default:
+                    case STRING:
+                        sb.append(cell.getStringCellValue());
+                        break;
+                    case NUMERIC:
+                        sb.append(cell.getNumericCellValue());
+                        break;
+                    case BOOLEAN:
+                        sb.append(cell.getBooleanCellValue());
+                        break;
+                    default:
                 }
             }
             sb.append(NEW_LINE_CHARACTER);
@@ -281,7 +284,7 @@ public class ExcelStreamFilmWriter implements ItemStreamWriter<Film> {
     }
 
 	@Override
-	public void write(Chunk<? extends Film> items) throws Exception {
+	public void write(Chunk<? extends Film> items) {
 		for(Film film : items) {
 			this.writeBook(film);
 		}

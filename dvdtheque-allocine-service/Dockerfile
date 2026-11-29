@@ -46,10 +46,14 @@ COPY dvdtheque-allocine-service/src dvdtheque-allocine-service/src
 RUN --mount=type=cache,target=/root/.m2 \
     cd dvdtheque-allocine-service && \
     ./mvnw package -DskipTests && \
-    find target/ -maxdepth 1 -name "*.jar" \
-        ! -name "*original*" ! -name "*javadoc*" ! -name "*sources*" \
-        -exec cp {} target/app.jar \;
-
+    find target -maxdepth 1 -name "*.jar" \
+      ! -name "app.jar" \
+      ! -name "*-plain.jar" \
+      ! -name "original-*.jar" \
+      ! -name "*-sources.jar" \
+      ! -name "*-javadoc.jar" \
+      -exec cp -f {} target/app.jar \; && \
+    test -s target/app.jar
 ################################################################################
 
 # Create a stage for extracting the application into separate layers.
@@ -100,4 +104,16 @@ COPY --from=extract build/target/extracted/application/ ./
 
 EXPOSE 8087
 
-ENTRYPOINT [ "java", "-Dspring.profiles.active=docker","-Dspring.cloud.config.label=develop", "-jar", "app.jar" ]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 CMD curl -f http://localhost:8087/actuator/health || exit 1
+
+USER appuser
+WORKDIR /app
+
+COPY --from=extract build/target/extracted/dependencies/ ./
+COPY --from=extract build/target/extracted/spring-boot-loader/ ./
+COPY --from=extract build/target/extracted/snapshot-dependencies/ ./
+COPY --from=extract build/target/extracted/application/ ./
+
+EXPOSE 8087
+
+ENTRYPOINT ["sh", "-c", "java -Dspring.profiles.active=docker -Dspring.cloud.config.label=develop -Djava.security.egd=file:/dev/./urandom -jar app.jar"]

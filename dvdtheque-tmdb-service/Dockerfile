@@ -30,8 +30,12 @@ COPY dvdtheque-tmdb-service/src dvdtheque-tmdb-service/src
 RUN --mount=type=cache,target=/root/.m2 \
     cd dvdtheque-tmdb-service && \
     ./mvnw package -DskipTests && \
-    # Utilisation de find pour trouver le bon JAR (l'exécutable) et le renommer proprement
-    find target/ -name "*.jar" -not -name "*original*" -exec cp {} target/app.jar \;
+    find target/ -maxdepth 1 -name "*.jar" \
+      ! -name "*-javadoc.jar" \
+      ! -name "*-sources.jar" \
+      ! -name "*-plain.jar" \
+      ! -name "original-*.jar" \
+      -exec cp -f {} /build/app.jar \;
 
 ################################################################################
 
@@ -44,7 +48,7 @@ FROM package as extract
 WORKDIR /build
 
 # On pointe précisément sur le jar dans le sous-dossier
-RUN java -Djarmode=tools -jar dvdtheque-tmdb-service/target/app.jar extract --layers dependencies,spring-boot-loader,snapshot-dependencies,application --destination target/extracted
+RUN java -Djarmode=tools -jar app.jar extract --layers dependencies,spring-boot-loader,snapshot-dependencies,application --destination target/extracted
 
 ################################################################################
 
@@ -83,4 +87,16 @@ COPY --from=extract build/target/extracted/application/ ./
 
 EXPOSE 8086
 
-ENTRYPOINT [ "java", "-Dspring.profiles.active=docker","-Dspring.cloud.config.label=develop","-agentlib:jdwp=transport=dt_socket,address=*:5006,server=y,suspend=n", "-jar", "app.jar" ]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 CMD curl -f http://localhost:8086/actuator/health || exit 1
+
+USER appuser
+WORKDIR /app
+
+COPY --from=extract build/target/extracted/dependencies/ ./
+COPY --from=extract build/target/extracted/spring-boot-loader/ ./
+COPY --from=extract build/target/extracted/snapshot-dependencies/ ./
+COPY --from=extract build/target/extracted/application/ ./
+
+EXPOSE 8086
+
+ENTRYPOINT ["sh", "-c", "java -Dspring.profiles.active=docker -Dspring.cloud.config.label=develop -agentlib:jdwp=transport=dt_socket,address=*:5006,server=y,suspend=n -Djava.security.egd=file:/dev/./urandom -jar app.jar"]
