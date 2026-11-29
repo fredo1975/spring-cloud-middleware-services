@@ -1,6 +1,8 @@
 debug: true
 
 spring:
+  liquibase:
+    enabled: false
   datasource:
     username: sa
     password: sa
