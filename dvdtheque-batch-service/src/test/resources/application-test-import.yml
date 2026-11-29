@@ -1,3 +1,8 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
 spring:
   liquibase:
     enabled: false
@@ -12,7 +17,10 @@ spring:
   batch:
     job:
       enabled: false
-
+  cloud:
+    config:
+      enabled: false
+      fail-fast: false
 dvdtheque-service:
   url: http://localhost:8083
   cleanAllFilms: /films/cleanAll
@@ -43,7 +51,7 @@ excel:
   dvd:
     file:
       path:
-        export: src/test/export/
+        export: target/test-exports/
       name:
         export: export.xlsx
 
