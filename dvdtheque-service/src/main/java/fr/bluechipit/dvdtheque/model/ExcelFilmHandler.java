@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.Set;
 
 import enums.FilmOrigine;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.Cell;
@@ -133,7 +134,6 @@ public class ExcelFilmHandler {
             
             // 11
             if(film.getDvd().isRipped() && film.getDvd().getDateRip() != null) {
-            	DateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
                 addCell(film.getDvd().getDateRip().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
             }else {
             	addCell("");
@@ -154,20 +154,11 @@ public class ExcelFilmHandler {
     }
     public SXSSFWorkbook createSXSSFWorkbookFromFilmList(List<Film> list) throws IOException {
     	SXSSFWorkbook workBook = new SXSSFWorkbook(1);
-	    try{
-	    	initSheet(workBook);
-	    	setRow(null);
-	    	for(Film film : list) {
-	    		writeBook(film);
-	    	}
-		}finally {
-            if (null != workBook) {
-                try {
-                	workBook.close();
-                } catch (IOException eio) {
-                    logger.error("Error Occurred while exporting to XLS ", eio);
-                    throw eio;
-                }
+        try (workBook) {
+            initSheet(workBook);
+            setRow(null);
+            for (Film film : list) {
+                writeBook(film);
             }
         }
 	    return workBook;

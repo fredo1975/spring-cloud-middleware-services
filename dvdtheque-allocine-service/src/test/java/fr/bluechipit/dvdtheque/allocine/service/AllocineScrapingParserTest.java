@@ -93,7 +93,6 @@ public class AllocineScrapingParserTest {
         allocineService = spy(new AllocineService(
                 ficheFilmRepository,
                 hazelcastInstance,
-                environment,
                 builder,
                 executorService,
                 restTemplate));

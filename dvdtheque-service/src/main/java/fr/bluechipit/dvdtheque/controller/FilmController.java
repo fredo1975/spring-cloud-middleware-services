@@ -11,7 +11,8 @@ import fr.bluechipit.dvdtheque.dao.domain.Personne;
 import fr.bluechipit.dvdtheque.model.FilmDto;
 import fr.bluechipit.dvdtheque.service.FilmService;
 import fr.bluechipit.dvdtheque.service.PersonneService;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,13 +23,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import tmdb.model.Credits;
-import tmdb.model.Crew;
 import tmdb.model.Results;
 
 import jakarta.annotation.security.RolesAllowed;
 import java.io.IOException;
-import java.text.ParseException;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -62,7 +60,7 @@ public class FilmController {
 
 	@RolesAllowed("user")
 	@GetMapping("/films/search")
-	public ResponseEntity<Set<FilmDto>> search(@RequestParam(name = "query", required = true)String query,
+	public ResponseEntity<Set<FilmDto>> search(@RequestParam(name = "query")String query,
 											   @RequestParam(name = "offset")Integer offset,
 											   @RequestParam(name = "limit")Integer limit,
 											   @RequestParam(name = "sort")String sort){
@@ -93,7 +91,7 @@ public class FilmController {
 
 	@RolesAllowed("user")
 	@GetMapping("/films/byPersonne")
-	ResponseEntity<Personne> findPersonne(@RequestParam(name = "nom", required = true) String nom) {
+	ResponseEntity<Personne> findPersonne(@RequestParam(name = "nom") String nom) {
 		return ResponseEntity.ok(personneService.findPersonneByName(nom));
 	}
 
@@ -111,7 +109,7 @@ public class FilmController {
 
 	@RolesAllowed("user")
 	@GetMapping("/films/allocine/byId")
-	ResponseEntity<Set<CritiquePresseDto>> findAllCritiquePresseByAllocineFilmById(@RequestParam(name = "id", required = true) Integer id){
+	ResponseEntity<Set<CritiquePresseDto>> findAllCritiquePresseByAllocineFilmById(@RequestParam(name = "id") Integer id){
 		Set<CritiquePresseDto> res = filmService.findAllCritiquePresseByAllocineFilmById(id);
 		if(CollectionUtils.isNotEmpty(res)){
 			return ResponseEntity.ok(res);
@@ -121,7 +119,7 @@ public class FilmController {
 	
 	@RolesAllowed("user")
 	@GetMapping("/films/allocine/byTitle")
-	ResponseEntity<List<FicheFilmDto>> findAllCritiquePresseByAllocineFilmByTitle(@RequestParam(name = "title", required = true) String title){
+	ResponseEntity<List<FicheFilmDto>> findAllCritiquePresseByAllocineFilmByTitle(@RequestParam(name = "title") String title){
 		List<FicheFilmDto> res = filmService.findAllCritiquePresseByAllocineFilmByTitle(title);
 		if(CollectionUtils.isNotEmpty(res)){
 			return ResponseEntity.ok(res);
@@ -131,13 +129,13 @@ public class FilmController {
 	
 	@RolesAllowed("user")
 	@GetMapping("/films/tmdb/byTitre/{titre}")
-	ResponseEntity<List<Film>> findTmdbFilmByTitre(@PathVariable String titre) throws ParseException {
+	ResponseEntity<List<Film>> findTmdbFilmByTitre(@PathVariable String titre) {
 		return ResponseEntity.ok(filmService.findTmdbFilmByTitre(titre,null));
 	}
 	
 	@RolesAllowed("user")
 	@GetMapping("/films/tmdb/byTitre/{titre}/{page}")
-	ResponseEntity<List<Film>> findTmdbFilmByTitreByPage(@PathVariable String titre,@PathVariable Integer page) throws ParseException {
+	ResponseEntity<List<Film>> findTmdbFilmByTitreByPage(@PathVariable String titre,@PathVariable Integer page) {
 		return ResponseEntity.ok(filmService.findTmdbFilmByTitre(titre,page));
 	}
 
@@ -158,28 +156,23 @@ public class FilmController {
 		try {
 			return ResponseEntity.ok(personneService.findAllPersonne());
 		} catch (Exception e) {
-			logger.error(format("an error occured while findAllPersonne"), e);
+			logger.error("an error occured while findAllPersonne", e);
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
 		}
 	}
 
 	@RolesAllowed("user")
 	@PutMapping("/films/tmdb/{tmdbId}")
-	ResponseEntity<Film> replaceFilm(@RequestBody Film film, @PathVariable Long tmdbId) throws ParseException {
+	ResponseEntity<Film> replaceFilm(@RequestBody Film film, @PathVariable Long tmdbId) {
 		return ResponseEntity.ok(filmService.replaceFilm(film,tmdbId));
 	}
 
 	@RolesAllowed({ "user", "batch" })
 	@PutMapping("/transformTmdbFilmToDvdThequeFilm/tmdb/{tmdbId}")
-	ResponseEntity<Film> transformTmdbFilmToDvdThequeFilm(@RequestBody Results results, @PathVariable Long tmdbId) throws ParseException {
-		return ResponseEntity.ok(filmService.transformTmdbFilmToDvdThequeFilm(null, results, new HashSet<Long>(), true));
+	ResponseEntity<Film> transformTmdbFilmToDvdThequeFilm(@RequestBody Results results) {
+		return ResponseEntity.ok(filmService.transformTmdbFilmToDvdThequeFilm(null, results, new HashSet<>(), true));
 	}
 
-	public List<Crew> retrieveTmdbDirectors(final Credits credits) {
-		return credits.getCrew().stream().filter(cred -> cred.getJob().equalsIgnoreCase("Director"))
-				.collect(Collectors.toList());
-	}
-	
 	@RolesAllowed("user")
 	@PutMapping("/films/remove/{id}")
 	ResponseEntity<Void> removeFilm(@PathVariable Long id) {
@@ -209,13 +202,13 @@ public class FilmController {
 
 	@RolesAllowed({ "batch" })
 	@PostMapping("/films/saveProcessedFilm")
-	ResponseEntity<FilmDto> saveProcessedFilm(@RequestBody Film film) throws ParseException {
+	ResponseEntity<FilmDto> saveProcessedFilm(@RequestBody Film film) {
 		return ResponseEntity.ok(filmService.saveProcessedFilm(film));
 	}
 
 	@RolesAllowed({ "user", "batch" })
 	@PutMapping("/films/save/{tmdbId}")
-	ResponseEntity<FilmDto> saveFilm(@PathVariable Long tmdbId, @RequestBody String origine) throws ParseException {
+	ResponseEntity<FilmDto> saveFilm(@PathVariable Long tmdbId, @RequestBody String origine) {
 		Optional<FilmDto> filmToSave = filmService.saveFilm(tmdbId,origine);
         return filmToSave.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
 	}
@@ -271,7 +264,7 @@ public class FilmController {
 		headers.setContentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
 		headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + fileName);
 		headers.setContentLength(excelContent.length);
-		return new ResponseEntity<byte[]>(excelContent, headers, HttpStatus.OK);
+		return new ResponseEntity<>(excelContent, headers, HttpStatus.OK);
 	}
 	
 	@RolesAllowed("user")
@@ -291,6 +284,6 @@ public class FilmController {
 				MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
 		headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + fileName);
 		headers.setContentLength(excelContent.length);
-		return new ResponseEntity<byte[]>(excelContent, headers, HttpStatus.OK);
+		return new ResponseEntity<>(excelContent, headers, HttpStatus.OK);
 	}
 }

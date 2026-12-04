@@ -95,4 +95,16 @@ COPY --from=extract build/target/extracted/application/ ./
 
 EXPOSE 8888
 
-ENTRYPOINT [ "java", "-Dspring.profiles.active=docker","-Dspring.cloud.config.label=develop","-Duser.home=/tmp","-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar" ]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 CMD curl -f http://localhost:8888/actuator/health || exit 1
+
+USER appuser
+WORKDIR /app
+
+COPY --from=extract build/target/extracted/dependencies/ ./
+COPY --from=extract build/target/extracted/spring-boot-loader/ ./
+COPY --from=extract build/target/extracted/snapshot-dependencies/ ./
+COPY --from=extract build/target/extracted/application/ ./
+
+EXPOSE 8888
+
+ENTRYPOINT ["sh", "-c", "java -Dspring.profiles.active=docker -Dspring.cloud.config.label=develop -Duser.home=/tmp -Djava.security.egd=file:/dev/./urandom -jar app.jar"]

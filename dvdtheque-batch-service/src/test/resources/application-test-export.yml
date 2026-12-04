@@ -1,3 +1,8 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
 spring:
   liquibase:
     enabled: false
@@ -12,10 +17,10 @@ spring:
   batch:
     job:
       enabled: false
-
-eureka:
-  client:
-    enabled: false
+  cloud:
+    config:
+      enabled: false
+      fail-fast: false
 
 batch:
   export:
@@ -39,7 +44,7 @@ excel:
   dvd:
     file:
       path:
-        export: src/test/export/
+        export: target/test-exports/
       name:
         export: export.xlsx
 

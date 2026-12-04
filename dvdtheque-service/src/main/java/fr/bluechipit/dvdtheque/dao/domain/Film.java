@@ -5,7 +5,8 @@ import fr.bluechipit.dvdtheque.model.CritiquePresse;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.hibernate.annotations.BatchSize;
 
 import java.io.Serial;

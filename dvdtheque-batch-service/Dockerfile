@@ -22,7 +22,6 @@ RUN --mount=type=cache,target=/root/.m2 \
 RUN --mount=type=cache,target=/root/.m2 \
     cd dvdtheque-batch-service && ./mvnw dependency:go-offline -DskipTests
 
-
 ################################################################################
 
 FROM deps as package
@@ -36,7 +35,9 @@ RUN --mount=type=cache,target=/root/.m2 \
     cd dvdtheque-batch-service && \
     ./mvnw package -DskipTests && \
     # Utilisation de find pour trouver le bon JAR (l'exécutable) et le renommer proprement
-    find target/ -name "*.jar" -not -name "*original*" -exec cp {} target/app.jar \;
+    find target/ -maxdepth 1 -name "*.jar" \
+        ! -name "*original*" ! -name "*javadoc*" ! -name "*sources*" \
+        -exec cp {} target/app.jar \;
 
 ################################################################################
 
@@ -48,20 +49,10 @@ RUN java -Djarmode=tools -jar dvdtheque-batch-service/target/app.jar extract --l
 
 ################################################################################
 
-# Create a new stage for running the application that contains the minimal
-# runtime dependencies for the application. This often uses a different base
-# image from the install or build stage where the necessary files are copied
-# from the install stage.
-#
-# The example below uses eclipse-turmin's JRE image as the foundation for running the app.
-# By specifying the "17-jre-jammy" tag, it will also use whatever happens to be the
-# most recent version of that tag when you build your Dockerfile.
-# If reproducibility is important, consider using a specific digest SHA, like
-# eclipse-temurin@sha256:99cede493dfd88720b610eb8077c8688d3cca50003d76d1d539b0efc8cca72b4.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 CMD curl -f http://localhost:8089/actuator/health || exit 1
+
 FROM eclipse-temurin:25-jre AS final
 
-# Create a non-privileged user that the app will run under.
-# See https://docs.docker.com/go/dockerfile-user-best-practices/
 ARG UID=10001
 RUN adduser \
     --disabled-password \
@@ -71,16 +62,15 @@ RUN adduser \
     --no-create-home \
     --uid "${UID}" \
     appuser
-USER appuser
 
-# Copy the layered application from the "extract" stage.
+USER appuser
 WORKDIR /app
 
-COPY --from=extract build/target/extracted/dependencies/ ./
-COPY --from=extract build/target/extracted/spring-boot-loader/ ./
-COPY --from=extract build/target/extracted/snapshot-dependencies/ ./
-COPY --from=extract build/target/extracted/application/ ./
+COPY --from=extract /build/target/extracted/dependencies/ ./
+COPY --from=extract /build/target/extracted/spring-boot-loader/ ./
+COPY --from=extract /build/target/extracted/snapshot-dependencies/ ./
+COPY --from=extract /build/target/extracted/application/ ./
 
 EXPOSE 8089
 
-ENTRYPOINT [ "java",  "-Dspring.profiles.active=docker","-Dspring.cloud.config.label=develop","-agentlib:jdwp=transport=dt_socket,address=*:5009,server=y,suspend=n", "-jar", "app.jar"  ]
+ENTRYPOINT ["sh", "-c", "java -Dspring.profiles.active=docker -Dspring.cloud.config.label=develop -agentlib:jdwp=transport=dt_socket,address=*:5009,server=y,suspend=n -Djava.security.egd=file:/dev/./urandom -jar app.jar"]

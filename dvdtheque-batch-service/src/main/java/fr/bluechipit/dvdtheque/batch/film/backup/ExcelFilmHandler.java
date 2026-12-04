@@ -3,7 +3,8 @@ package fr.bluechipit.dvdtheque.batch.film.backup;
 import enums.FilmOrigine;
 import model.Film;
 import model.Personne;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.*;
@@ -54,16 +55,14 @@ public class ExcelFilmHandler {
     public Workbook createSheetFromFile(File f) throws EncryptedDocumentException, IOException {
         return WorkbookFactory.create(f);
     }
-    public SXSSFRow getRow() {
-        return this.row;
-    }
+
     public void setRow(SXSSFRow row) {
         this.row = row;
     }
     public void createHeaderRow() {
         addRow();
-        for(int i=0;i<EXCEL_HEADER_TAB.length;i++) {
-            addCell(EXCEL_HEADER_TAB[i]);
+        for (String s : EXCEL_HEADER_TAB) {
+            addCell(s);
         }
     }
     private void addRow() {
@@ -77,26 +76,26 @@ public class ExcelFilmHandler {
         this.currentColumnNumber++;
     }
 
-    private String printPersonnes(final Set<Personne> personnes, final String separator) {
+    private String printPersonnes(final Set<Personne> personnes) {
         if (CollectionUtils.isNotEmpty(personnes)) {
             StringBuilder sb = new StringBuilder();
             personnes.forEach(real -> {
-                sb.append(real.getNom()).append(separator);
+                sb.append(real.getNom()).append(",");
             });
-            return StringUtils.chomp(sb.toString(), separator);
+            return StringUtils.chomp(sb.toString(), ",");
         }
         return StringUtils.EMPTY;
     }
     public void writeBook(Film film) {
         addRow();
         // 0
-        addCell(printPersonnes(film.getRealisateur(),","));
+        addCell(printPersonnes(film.getRealisateur()));
         // 1
         addCell(film.getTitre());
         // 2
         addCell(film.getAnnee().toString());
         // 3
-        addCell(printPersonnes(film.getActeur(),","));
+        addCell(printPersonnes(film.getActeur()));
         // 4
         addCell(film.getOrigine()!=null?film.getOrigine().name():StringUtils.EMPTY);
         // 5
