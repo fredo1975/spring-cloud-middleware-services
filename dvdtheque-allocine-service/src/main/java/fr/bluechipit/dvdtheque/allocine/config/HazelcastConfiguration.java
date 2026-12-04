@@ -5,7 +5,8 @@ import com.hazelcast.config.MapConfig;
 import com.hazelcast.config.TcpIpConfig;
 import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.RandomStringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

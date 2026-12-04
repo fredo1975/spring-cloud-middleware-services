@@ -3,7 +3,8 @@ package fr.bluechipit.dvdtheque.batch.writer;
 import enums.FilmOrigine;
 import model.Film;
 import model.Personne;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.*;

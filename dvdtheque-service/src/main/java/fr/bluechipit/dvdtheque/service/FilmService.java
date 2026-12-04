@@ -18,7 +18,8 @@ import fr.bluechipit.dvdtheque.exception.FilmNotFoundException;
 import fr.bluechipit.dvdtheque.model.CritiquePresse;
 import fr.bluechipit.dvdtheque.model.ExcelFilmHandler;
 import fr.bluechipit.dvdtheque.model.FilmDto;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.lang.math.RandomUtils;
 import org.slf4j.Logger;
@@ -42,7 +43,6 @@ import tmdb.model.*;
 
 import java.io.IOException;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
@@ -322,7 +322,12 @@ public class FilmService {
 				allocineUrl, HttpMethod.GET, null, new ParameterizedTypeReference<>() {
                 });
 
-		logger.info("response.getBody()="+response.getBody().toString());
+		if(response.getBody() != null){
+			logger.info("response.getBody()="+response.getBody().toString());
+		}else{
+			logger.info("response.getBody() is null");
+		}
+
 		if (response.getBody() != null && !response.getBody().isEmpty() && response.getBody().getFirst() != null && response.getBody().getFirst().getId() != 0) {
 			film.setAllocineFicheFilmId(response.getBody().getFirst().getId());
 		}
@@ -337,13 +342,7 @@ public class FilmService {
 			film.setDvd(buildDvd(film.getAnnee(), 2, null, null, DvdFormat.DVD));
 		}
 	}
-	@Transactional()
-	public Genre saveGenre(final Genre genre) {
-		Genre persistedGenre = genreDao.save(genre);
-		mapGenres.putIfAbsent(persistedGenre.getId(), persistedGenre);
-		return persistedGenre;
-	}
-	
+
 
 	@Transactional(readOnly = true)
 	public List<Genre> findAllGenres() {
@@ -398,7 +397,6 @@ public class FilmService {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setContentLanguage(Locale.FRANCE);
 		headers.setCacheControl("must-revalidate, post-check=0, pre-check=0");
-		LocalDateTime localDate = LocalDateTime.now();
         List<Film> list = search(query, 1, 100, "");
         if (list == null) {
             return null;
@@ -487,16 +485,6 @@ public class FilmService {
 		return filmDao.findAllTmdbFilms(tmdbIds);
 	}
 
-
-	public Date clearDate(final Date dateToClear) {
-		Calendar cal = Calendar.getInstance();
-		cal.setTime(dateToClear);
-		cal.set(Calendar.MILLISECOND, 0);
-		cal.set(Calendar.SECOND, 0);
-		cal.set(Calendar.MINUTE, 0);
-		cal.set(Calendar.HOUR, 0);
-		return cal.getTime();
-	}
 
 	public Dvd buildDvd(final Integer annee, final Integer zone, final String edition, final LocalDate ripDate,
 			final DvdFormat dvdFormat) {
@@ -658,9 +646,11 @@ public class FilmService {
 
 		Results results = restTemplate.getForObject(
 				environment.getRequiredProperty(TMDB_SERVICE_URL) + environment.getRequiredProperty(TMDB_SERVICE_RESULTS) + "?tmdbId=" + film.getTmdbId(), Results.class);
-		film.setPosterPath(
-				environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL) + results.poster_path());
-		return filmSaveService.updateFilm(film);
+        if (results != null) {
+            film.setPosterPath(
+                    environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL) + results.poster_path());
+        }
+        return filmSaveService.updateFilm(film);
 	}
 
 	public void retrieveAllFilmImages(){
@@ -674,9 +664,11 @@ public class FilmService {
 				Results results = restTemplate.getForObject(
 						environment.getRequiredProperty(TMDB_SERVICE_URL) + "?tmdbId=" + film.getTmdbId(),
 						Results.class);
-				film.setPosterPath(environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL)
-						+ results.poster_path());
-			}
+                if (results != null) {
+                    film.setPosterPath(environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL)
+                            + results.poster_path());
+                }
+            }
 			filmSaveService.updateFilm(film);
 		}
 	}

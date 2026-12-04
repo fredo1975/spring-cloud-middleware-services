@@ -68,7 +68,6 @@ public class AllocineServiceTest {
         allocineService = new AllocineService(
                 ficheFilmRepository,
                 hazelcastInstance,
-                environment,
                 builder,
                 executorService,
                 restTemplate

@@ -1,6 +1,7 @@
 package fr.bluechipit.dvdtheque.tmdb.service;
 
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +40,7 @@ public class TmdbService {
     public List<Results> searchAllMoviesByTitle(String title) {
         List<Results> allResults = new ArrayList<>();
         int currentPage = 1;
-        int totalPages = 1;
+        int totalPages;
 
         try {
             do {
@@ -97,10 +98,10 @@ public class TmdbService {
                     .orElseGet(() -> results.stream()
                             .filter(r -> "US".equalsIgnoreCase(r.getIso_3166_1()))
                             .findFirst()
-                            .orElse(results.get(0)));
+                            .orElse(results.getFirst()));
 
             if (CollectionUtils.isNotEmpty(bestCountryMatch.getRelease_dates())) {
-                String rawDate = bestCountryMatch.getRelease_dates().get(0).getRelease_date();
+                String rawDate = bestCountryMatch.getRelease_dates().getFirst().getRelease_date();
                 // OffsetDateTime handles the ISO 8601 format (2024-05-01T00:00:00.000Z)
                 return OffsetDateTime.parse(rawDate).toLocalDate();
             }

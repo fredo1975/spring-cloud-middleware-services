@@ -9,8 +9,10 @@ import fr.bluechipit.dvdtheque.allocine.domain.Page;
 import fr.bluechipit.dvdtheque.allocine.dto.FicheFilmRec;
 import fr.bluechipit.dvdtheque.allocine.dto.SearchResponseDTO;
 import fr.bluechipit.dvdtheque.allocine.repository.FicheFilmRepository;
-import org.apache.commons.collections.CollectionUtils;
-import org.apache.commons.collections.MapUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang.StringUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -22,7 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheConfig;
 import org.springframework.context.annotation.ComponentScan;
-import org.springframework.core.env.Environment;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -48,8 +49,7 @@ public class AllocineService {
 	protected Logger logger = LoggerFactory.getLogger(AllocineService.class);
 
 	private final FicheFilmRepository ficheFilmRepository;
-	private final Environment environment;
-	private final HazelcastInstance instance;
+    private final HazelcastInstance instance;
 	private final SpecificationsBuilder<FicheFilm> builder;
 	private final ExecutorService fixedThreadPool;
 	private final RestTemplate restTemplate;
@@ -66,7 +66,7 @@ public class AllocineService {
 	private IMap<Integer, FicheFilm> mapFicheFilms;
 	private IMap<String, List<FicheFilm>> mapFicheFilmsByTitle;
 	private AtomicInteger pageNum;
-	private RateLimiter rateLimiter;
+	private final RateLimiter rateLimiter;
 
 	// HTML Selectors - Constants
 	private static final String AHREF = "a[href]";
@@ -74,9 +74,7 @@ public class AllocineService {
 	private static final String SPAN = "span";
 	private static final String P = "p";
 	private static final String H2 = "h2";
-	private static final String DIV = "div";
-	private static final String SECTION = "section";
-	private static final String DIV_EVAL_HOLDER = "div.eval-holder";
+    private static final String DIV_EVAL_HOLDER = "div.eval-holder";
 	private static final String DIV_REVIEWS_PRESS_COMMENT = "div.reviews-press-comment";
 
 	// Rating selectors
@@ -106,14 +104,12 @@ public class AllocineService {
 	public AllocineService(
 			FicheFilmRepository ficheFilmRepository,
 			HazelcastInstance instance,
-			Environment environment,
 			SpecificationsBuilder<FicheFilm> builder,
 			ExecutorService fixedThreadPool,
 			RestTemplate restTemplate) {
 		this.ficheFilmRepository = ficheFilmRepository;
 		this.instance = instance;
-		this.environment = environment;
-		this.builder = builder;
+        this.builder = builder;
 		this.fixedThreadPool = fixedThreadPool;
 		this.rateLimiter = RateLimiter.create(1000.0 / rateLimitMs); // permits per second
 		this.restTemplate = restTemplate;
@@ -345,9 +341,8 @@ public class AllocineService {
 		Elements reviewSections = document.select(DIV_REVIEWS_PRESS_COMMENT);
 
 		for (Element reviewSection : reviewSections) {
-			int index = 0;
 
-			// Extract news sources
+            // Extract news sources
 			Map<Integer, CritiquePresse> tempMap = extractNewsSources(reviewSection, ficheFilm);
 
 			// Extract bodies
@@ -429,7 +424,7 @@ public class AllocineService {
 
 	private Double extractRating(Element element) {
 		for (int i = RATING_SELECTORS.length - 1; i >= 0; i--) {
-			if (element.select(RATING_SELECTORS[i]).size() > 0) {
+			if (!element.select(RATING_SELECTORS[i]).isEmpty()) {
 				return (double) (i + 1);
 			}
 		}
@@ -444,7 +439,7 @@ public class AllocineService {
 			if(res.isPresent()){
 				var id = res.get().data().id();
 				var ff = new FicheFilm(title,
-						Integer.valueOf(id),
+						Integer.parseInt(id),
 						"https://www.allocine.fr/film/fichefilm-"+id+"/critiques/presse/", 1000);
 				int saved = processCritiquePress(Set.of(ff));
 				logger.info("Saved {} critiques for film {}", saved, title);
@@ -499,7 +494,7 @@ public class AllocineService {
 
 		logger.debug("Created FicheFilm: title={}, id={}, url={}", link.text(), filmId, url);
 
-		return new FicheFilm(link.text(), Integer.valueOf(filmId), url, pageNumber);
+		return new FicheFilm(link.text(), Integer.parseInt(filmId), url, pageNumber);
 	}
 
 	// ==================== Database Operations ====================

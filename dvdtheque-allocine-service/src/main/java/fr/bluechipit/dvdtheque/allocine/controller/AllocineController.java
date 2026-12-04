@@ -4,7 +4,8 @@ import fr.bluechipit.dvdtheque.allocine.domain.FicheFilm;
 import fr.bluechipit.dvdtheque.allocine.dto.FicheFilmRec;
 import fr.bluechipit.dvdtheque.allocine.service.AllocineService;
 import jakarta.annotation.security.RolesAllowed;
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,7 +55,7 @@ public class AllocineController {
 
 	@RolesAllowed({"batch"})
 	@GetMapping("/byId")
-	public ResponseEntity<FicheFilmRec> getAllocineFicheFilmById(@RequestParam(name = "id", required = true) Integer id) {
+	public ResponseEntity<FicheFilmRec> getAllocineFicheFilmById(@RequestParam(name = "id") Integer id) {
 		Optional<FicheFilm> ficheFilm = allocineService.retrieveFicheFilm(id);
         return ficheFilm.map(film -> ResponseEntity.ok(convertToDto(film))).orElseGet(() -> ResponseEntity.notFound().build());
     }

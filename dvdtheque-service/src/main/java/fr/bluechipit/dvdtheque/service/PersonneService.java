@@ -1,12 +1,9 @@
 package fr.bluechipit.dvdtheque.service;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
-import org.apache.commons.collections.CollectionUtils;
+// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -91,7 +88,7 @@ public class PersonneService {
 	private List<Personne> sortPersonneList(Collection<Personne> personnes) {
 		if (!personnes.isEmpty()) {
 			List<Personne> l = new ArrayList<>(personnes);
-			l.sort((f1, f2) -> f1.getNom().compareTo(f2.getNom()));
+			l.sort(Comparator.comparing(Personne::getNom));
 			return l;
 		}
 		return new ArrayList<>();
@@ -102,8 +99,7 @@ public class PersonneService {
 		Collection<Personne> personnes = mapPersonnes.values();
 		logger.info("personnes cache size: " + personnes.size());
 		if (!personnes.isEmpty()) {
-			List<Personne> l = sortPersonneList(personnes);
-			return l;
+            return sortPersonneList(personnes);
 		}
 		logger.info("personnes find");
 		List<Personne> personnesList = this.personneDao.findAll();
@@ -119,7 +115,7 @@ public class PersonneService {
 	}
 
 	// @CacheEvict(value= CACHE_PERSONNE, allEntries = true)
-	@Transactional(readOnly = false)
+	@Transactional()
 	public Long savePersonne(Personne personne) {
 		Personne savedPersonne = personneDao.save(personne);
 		mapPersonnes.put(savedPersonne.getId(), savedPersonne);
@@ -127,7 +123,7 @@ public class PersonneService {
 	}
 
 	// @CacheEvict(value= CACHE_PERSONNE, allEntries = true)
-	@Transactional(readOnly = false)
+	@Transactional()
 	public void updatePersonne(Personne personne) {
 		if (null != personne) {
 			personneDao.save(personne);
@@ -159,15 +155,10 @@ public class PersonneService {
 	}
 
 
-	@Transactional(readOnly = false)
+	@Transactional()
 	public void cleanAllPersonnes() {
 		mapPersonnes.clear();
 		personneDao.deleteAll();
-	}
-
-
-	public void deletePersonne(Personne p) {
-		// TODO Auto-generated method stub
 	}
 
 
@@ -181,7 +172,7 @@ public class PersonneService {
 	}
 
 
-	@Transactional(readOnly = false)
+	@Transactional()
 	// @Cacheable(value= CACHE_PERSONNE)
 	public Personne createOrRetrievePersonne(String nom, String profilePath) {
 		Personne p = attachSessionPersonneByName(nom);
