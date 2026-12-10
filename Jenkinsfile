@@ -14,7 +14,6 @@ pipeline {
         ARTIFACTORY_RESOLVE_REPO = 'maven-virtual'
         ARTIFACTORY_SNAPSHOT_REPO = 'maven-local'
         ARTIFACTORY_RELEASE_REPO = 'maven-local'
-        ARTIFACTORY_USER = 'admin'
         COMMONS_GROUP_ID = 'fr.bluechipit.dvdtheque.commons'
 
         JAVA_OPTS = '-Djava.io.tmpdir=/var/tmp/exportDir'
@@ -27,7 +26,7 @@ pipeline {
                 script {
                     gitCheckout(ENV)
                     env.GIT_COMMIT_SHORT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
-                    env.VERSION = getArtifactVersion(ENV, env.GIT_COMMIT_SHORT)
+                    env.VERSION = getArtifactVersion(ENV)
                 }
 
                 echo "Preparing ${params.project} for ${ENV} version ${env.VERSION}"
@@ -46,7 +45,7 @@ pipeline {
             steps {
                 script {
                     if (params.project in ['commons', 'dvdtheque-commons']) {
-                        buildCommonsLibrary(ENV, env.VERSION)
+                        buildAndDeployCommons(ENV, env.VERSION)
                         return
                     }
 
@@ -66,7 +65,7 @@ pipeline {
                     }
 
                     dir(config.dir) {
-                        def jarPath = buildService(ENV, env.VERSION, config.dir, config.service, config.needsCommons)
+                        def jarPath = buildAndDeployService(ENV, env.VERSION, config.dir, config.service, config.needsCommons)
                         def targetIp = null
                         if (params.project == 'dvdtheque-batch' || params.project == 'dvdtheque-allocine') {
                             targetIp = (ENV == 'prod') ? '192.168.1.108' : null
@@ -75,6 +74,12 @@ pipeline {
                     }
                 }
             }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
         }
     }
 }
@@ -136,7 +141,7 @@ private String readPomVersion() {
     return pomVersion
 }
 
-private String getArtifactVersion(String envName, String gitCommit) {
+private String getArtifactVersion(String envName) {
     def rawVersion = readPomVersion()
     def baseVersion = rawVersion.replaceAll(/-SNAPSHOT$/, '')
 
@@ -157,195 +162,73 @@ private void prepareTmpExportDir() {
     """
 }
 
-private void writeArtifactorySettings(String settingsPath, String resolveRepoId, String resolveUrl, String deployRepoId) {
-    sh """
-        set -e
-        cat <<EOF > ${settingsPath}
-<settings>
-  <servers>
-    <server>
-      <id>${resolveRepoId}</id>
-      <username>\${ARTIFACTORY_USER}</username>
-      <password>\${ARTIFACTORY_PASS}</password>
-    </server>
-    <server>
-      <id>${deployRepoId}</id>
-      <username>\${ARTIFACTORY_USER}</username>
-      <password>\${ARTIFACTORY_PASS}</password>
-    </server>
-  </servers>
-  <mirrors>
-    <mirror>
-      <id>${resolveRepoId}</id>
-      <name>Artifactory Virtual Mirror</name>
-      <url>${resolveUrl}</url>
-      <mirrorOf>*</mirrorOf>
-    </mirror>
-  </mirrors>
-  <profiles>
-    <profile>
-      <id>artifactory-resolve</id>
-      <repositories>
-        <repository>
-          <id>${resolveRepoId}</id>
-          <url>${resolveUrl}</url>
-          <releases><enabled>true</enabled></releases>
-          <snapshots><enabled>true</enabled></snapshots>
-        </repository>
-      </repositories>
-      <pluginRepositories>
-        <pluginRepository>
-          <id>${resolveRepoId}</id>
-          <url>${resolveUrl}</url>
-          <releases><enabled>true</enabled></releases>
-          <snapshots><enabled>true</enabled></snapshots>
-        </pluginRepository>
-      </pluginRepositories>
-    </profile>
-  </profiles>
-  <activeProfiles>
-    <activeProfile>artifactory-resolve</activeProfile>
-  </activeProfiles>
-</settings>
-EOF
-    """
-}
-
-private void buildCommonsLibrary(String envName, String version) {
-    dir('dvdtheque-commons') {
-        def resolveRepoId = 'artifactory-virtual'
-        def resolveUrl = "${ARTIFACTORY_BASE_URL}/${ARTIFACTORY_RESOLVE_REPO}"
-        def deployRepoId = (envName == 'dev') ? 'artifactory-snapshots' : 'artifactory-releases'
-        def settingsPath = 'artifactory-settings.xml'
-
-        withCredentials([
-            usernamePassword(
-                credentialsId: 'artifactory-username-id',
-                usernameVariable: 'ARTIFACTORY_USER',
-                passwordVariable: 'ARTIFACTORY_PASS'
-            )
-        ]) {
-            try {
-                writeArtifactorySettings(settingsPath, resolveRepoId, resolveUrl, deployRepoId)
-
-                sh """
-                    set -e
-                    mvn -B -s ${settingsPath} org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
-                        -DnewVersion=${version} \
-                        -DgenerateBackupPoms=false
-                """
-
-                prepareTmpExportDir()
-                sh """
-                    set -e
-                    mvn -B -s ${settingsPath} clean install -DargLine="${JAVA_OPTS}"
-                """
-            } finally {
-                sh "rm -f ${settingsPath}"
-            }
-        }
-
-        def jarFile = "target/dvdtheque-commons-${version}.jar"
-        sh "test -f ${jarFile}"
-        uploadJarToArtifactory(envName, version, 'dvdtheque-commons', jarFile)
-    }
-}
-
-private String buildService(String envName, String version, String projectDir, String serviceName, boolean needsCommons) {
-    def jarFile = "target/${projectDir}-${version}.jar"
-    def resolveRepoId = 'artifactory-virtual'
-    def resolveUrl = "${ARTIFACTORY_BASE_URL}/${ARTIFACTORY_RESOLVE_REPO}"
+private void buildAndDeployCommons(String envName, String version) {
     def deployRepoId = (envName == 'dev') ? 'artifactory-snapshots' : 'artifactory-releases'
-    def settingsPath = 'artifactory-settings.xml'
+    def deployRepoKey = (envName == 'dev') ? ARTIFACTORY_SNAPSHOT_REPO : ARTIFACTORY_RELEASE_REPO
+    def deployUrl = "${ARTIFACTORY_BASE_URL}/${deployRepoKey}"
 
-    echo "Building ${serviceName} (${jarFile}) for ${envName}"
-
-    withCredentials([
-        usernamePassword(
-            credentialsId: 'artifactory-username-id',
-            usernameVariable: 'ARTIFACTORY_USER',
-            passwordVariable: 'ARTIFACTORY_PASS'
-        )
-    ]) {
-        try {
-            writeArtifactorySettings(settingsPath, resolveRepoId, resolveUrl, deployRepoId)
-
+    dir('dvdtheque-commons') {
+        configFileProvider([
+            configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
+        ]) {
             sh """
                 set -e
-                mvn -B -s ${settingsPath} org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
+                mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
                     -DnewVersion=${version} \
                     -DgenerateBackupPoms=false
             """
 
-            if (needsCommons) {
-                sh """
-                    set -e
-                    mvn -B -s ${settingsPath} org.codehaus.mojo:versions-maven-plugin:2.8.1:use-dep-version \
-                        -Dincludes=${COMMONS_GROUP_ID}:dvdtheque-commons \
-                        -DdepVersion=${version} \
-                        -DallowSnapshots=true \
-                        -DgenerateBackupPoms=false
-                """
-            }
-
             prepareTmpExportDir()
             sh """
                 set -e
-                mvn -B -s ${settingsPath} clean install -DargLine="${JAVA_OPTS}"
+                mvn -B -s "\${SETTINGS_XML}" clean deploy \
+                    -DaltDeploymentRepository=${deployRepoId}::default::${deployUrl} \
+                    -DargLine="${JAVA_OPTS}"
             """
-        } finally {
-            sh "rm -f ${settingsPath}"
         }
+
+        sh "test -f target/dvdtheque-commons-${version}.jar"
+    }
+}
+
+private String buildAndDeployService(String envName, String version, String projectDir, String serviceName, boolean needsCommons) {
+    def jarFile = "target/${projectDir}-${version}.jar"
+    def deployRepoId = (envName == 'dev') ? 'artifactory-snapshots' : 'artifactory-releases'
+    def deployRepoKey = (envName == 'dev') ? ARTIFACTORY_SNAPSHOT_REPO : ARTIFACTORY_RELEASE_REPO
+    def deployUrl = "${ARTIFACTORY_BASE_URL}/${deployRepoKey}"
+
+    echo "Building and deploying ${serviceName} (${jarFile}) for ${envName}"
+
+    configFileProvider([
+        configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
+    ]) {
+        sh """
+            set -e
+            mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
+                -DnewVersion=${version} \
+                -DgenerateBackupPoms=false
+        """
+
+        if (needsCommons) {
+            sh """
+                set -e
+                mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:use-dep-version \
+                    -Dincludes=${COMMONS_GROUP_ID}:dvdtheque-commons \
+                    -DdepVersion=${version} \
+                    -DallowSnapshots=true \
+                    -DgenerateBackupPoms=false
+            """
+        }
+
+        prepareTmpExportDir()
+        sh """
+            set -e
+            mvn -B -s "\${SETTINGS_XML}" clean deploy \
+                -DaltDeploymentRepository=${deployRepoId}::default::${deployUrl} \
+                -DargLine="${JAVA_OPTS}"
+        """
     }
 
     sh "test -f ${jarFile}"
-    uploadJarToArtifactory(envName, version, serviceName, jarFile)
-
     return jarFile
-}
-
-private void uploadJarToArtifactory(String envName, String version, String artifactId, String jarFile) {
-    def repoKey = (envName == 'dev') ? ARTIFACTORY_SNAPSHOT_REPO : ARTIFACTORY_RELEASE_REPO
-    def repoUrl = "${ARTIFACTORY_BASE_URL}/${repoKey}"
-    def resolveRepoId = 'artifactory-virtual'
-    def resolveUrl = "${ARTIFACTORY_BASE_URL}/${ARTIFACTORY_RESOLVE_REPO}"
-    def deployRepoId = (envName == 'dev') ? 'artifactory-snapshots' : 'artifactory-releases'
-    def settingsPath = 'artifactory-settings.xml'
-
-    withCredentials([
-        usernamePassword(
-            credentialsId: 'artifactory-username-id',
-            usernameVariable: 'ARTIFACTORY_USER',
-            passwordVariable: 'ARTIFACTORY_PASS'
-        )
-    ]) {
-        try {
-            writeArtifactorySettings(settingsPath, resolveRepoId, resolveUrl, deployRepoId)
-
-            sh """
-                set -e
-                if [ -f pom.xml ]; then
-                    MODULE_GROUP_ID=\$(mvn -B -q -s ${settingsPath} -DforceStdout help:evaluate -Dexpression=project.groupId)
-                    MODULE_ARTIFACT_ID=\$(mvn -B -q -s ${settingsPath} -DforceStdout help:evaluate -Dexpression=project.artifactId)
-                    POM_ARG="-DpomFile=pom.xml"
-                else
-                    MODULE_GROUP_ID="${COMMONS_GROUP_ID}"
-                    MODULE_ARTIFACT_ID="${artifactId}"
-                    POM_ARG="-DgeneratePom=true"
-                fi
-
-                mvn -B -e -s ${settingsPath} org.apache.maven.plugins:maven-deploy-plugin:3.1.3:deploy-file \
-                    -Dfile=${jarFile} \
-                    \${POM_ARG} \
-                    -DrepositoryId=${deployRepoId} \
-                    -Durl=${repoUrl} \
-                    -DgroupId=\${MODULE_GROUP_ID} \
-                    -DartifactId=\${MODULE_ARTIFACT_ID} \
-                    -Dversion=${version} \
-                    -Dpackaging=jar
-            """
-        } finally {
-            sh "rm -f ${settingsPath}"
-        }
-    }
 }
