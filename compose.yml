@@ -211,7 +211,7 @@ services:
     network_mode: "service:localhost"
   frontend:
     build:
-      context: ../javascript/angular/dvdtheque-frontend-mat
+      context: ../../../javascript/angular/dvdtheque-frontend-mat
       dockerfile: Dockerfile
     container_name: dvdtheque-frontend
     ports:

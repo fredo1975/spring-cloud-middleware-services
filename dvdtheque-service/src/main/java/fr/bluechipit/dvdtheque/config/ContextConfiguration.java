@@ -29,22 +29,4 @@ public class ContextConfiguration {
 		//rest.setRequestFactory(requestFactory());
 		return rest;
     }
-	/*
-	private HttpComponentsClientHttpRequestFactory requestFactory() {
-
-        RequestConfig requestConfig = RequestConfig
-            .custom()
-            .setConnectionRequestTimeout(2000000)
-            .setSocketTimeout(2000000)
-            .setConnectTimeout(2000000)
-            .build();
-        PoolingHttpClientConnectionManager connectionManager = new PoolingHttpClientConnectionManager();
-        connectionManager.setMaxTotal(5);
-        connectionManager.setDefaultMaxPerRoute(5);
-        CloseableHttpClient httpClient = HttpClientBuilder.create()
-                                                          .setConnectionManager(connectionManager)
-                                                          .setDefaultRequestConfig(requestConfig)
-                                                          .build();
-        return new HttpComponentsClientHttpRequestFactory(httpClient);
-    }*/
 }
