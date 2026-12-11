@@ -7,7 +7,7 @@ pipeline {
     }
 
     environment {
-        DEV_SERVERS = '192.168.1.105,192.168.1.133'
+        DEV_SERVERS = '192.168.1.133'
         PROD_SERVERS = '192.168.1.108,192.168.1.106'
 
         ARTIFACTORY_BASE_URL = 'http://192.168.1.133:8082/artifactory'
