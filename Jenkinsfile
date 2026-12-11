@@ -84,23 +84,42 @@ pipeline {
     }
 }
 
-private void deployToServers(String envName, String projectDir, String serviceName, String jarPath, String specificIp = null) {
+private void deployToServers(String envName, String version, String projectDir, String serviceName, String jarPath, String specificIp = null) {
     def targetList = specificIp
         ? [specificIp]
         : ((envName == 'prod') ? PROD_SERVERS.split(',') : DEV_SERVERS.split(','))
 
     targetList.each { ip ->
         def cleanIp = ip.trim()
-        echo "Processing ${serviceName} on ${cleanIp}"
+        echo "Deploying ${serviceName} version ${version} on ${cleanIp}"
 
         def folderName = "${serviceName}_service".replace('-', '_')
         def folderPath = "/opt/${folderName}"
+        def versionedJarName = "${projectDir}-${version}.jar"
+        def remoteReleasesDir = "${folderPath}/releases"
+        def remoteVersionedJar = "${remoteReleasesDir}/${versionedJarName}"
+        def remoteActiveLink = "${folderPath}/${projectDir}.jar"
+        def remoteTmpJar = "/tmp/${versionedJarName}"
 
-        sh "ssh jenkins@${cleanIp} 'sudo mkdir -p ${folderPath}/logs && sudo chown -R dvdtheque-user:java-app-gr ${folderPath}/logs'"
-        sh "ssh jenkins@${cleanIp} sudo systemctl stop ${serviceName}.service"
-        sh "scp ${jarPath} jenkins@${cleanIp}:${folderPath}/${projectDir}.jar"
-        sh "ssh jenkins@${cleanIp} sudo systemctl start ${serviceName}.service"
-        sh "ssh jenkins@${cleanIp} 'systemctl is-active ${serviceName}.service || (sudo journalctl -u ${serviceName}.service -n 20 && exit 1)'"
+        sh """
+            set -euo pipefail
+            scp -o StrictHostKeyChecking=yes "${jarPath}" "jenkins@${cleanIp}:${remoteTmpJar}"
+
+            ssh -o StrictHostKeyChecking=yes "jenkins@${cleanIp}" '
+                set -euo pipefail
+                sudo mkdir -p "${remoteReleasesDir}" "${folderPath}/logs"
+                sudo cp "${remoteTmpJar}" "${remoteVersionedJar}"
+                rm -f "${remoteTmpJar}"
+                sudo chown -R dvdtheque-user:java-app-gr "${folderPath}"
+
+                sudo systemctl stop "${serviceName}.service"
+                sudo ln -sfn "${remoteVersionedJar}" "${remoteActiveLink}"
+                sudo chown -h dvdtheque-user:java-app-gr "${remoteActiveLink}"
+                sudo systemctl start "${serviceName}.service"
+
+                systemctl is-active "${serviceName}.service" || (sudo journalctl -u "${serviceName}.service" -n 30 && exit 1)
+            '
+        """
     }
 }
 
