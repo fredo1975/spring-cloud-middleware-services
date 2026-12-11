@@ -7,7 +7,7 @@ pipeline {
     }
 
     environment {
-        DEV_SERVERS = '192.168.1.133'
+        DEV_SERVERS = '192.168.1.105,192.168.1.133'
         PROD_SERVERS = '192.168.1.108,192.168.1.106'
 
         ARTIFACTORY_BASE_URL = 'http://192.168.1.133:8082/artifactory'
@@ -70,7 +70,15 @@ pipeline {
                         if (params.project == 'dvdtheque-batch' || params.project == 'dvdtheque-allocine') {
                             targetIp = (ENV == 'prod') ? '192.168.1.108' : null
                         }
-                        deployToServers(ENV, config.dir, config.service, jarPath, targetIp)
+
+                        deployToServers(
+                            envName: ENV,
+                            version: env.VERSION,
+                            projectDir: config.dir,
+                            serviceName: config.service,
+                            jarPath: jarPath,
+                            specificIp: targetIp
+                        )
                     }
                 }
             }
@@ -84,14 +92,25 @@ pipeline {
     }
 }
 
-private void deployToServers(String envName, String version, String projectDir, String serviceName, String jarPath, String specificIp = null) {
+private void deployToServers(Map args) {
+    String envName     = args.envName
+    String version     = args.version
+    String projectDir  = args.projectDir
+    String serviceName = args.serviceName
+    String jarPath     = args.jarPath
+    String specificIp  = args.specificIp
+
+    if (!jarPath) {
+        error "jarPath is null or empty for ${serviceName} (version ${version})"
+    }
+
     def targetList = specificIp
         ? [specificIp]
         : ((envName == 'prod') ? PROD_SERVERS.split(',') : DEV_SERVERS.split(','))
 
     targetList.each { ip ->
         def cleanIp = ip.trim()
-        echo "Deploying ${serviceName} version ${version} on ${cleanIp}"
+        echo "Deploying ${serviceName} version ${version} (${jarPath}) on ${cleanIp}"
 
         def folderName = "${serviceName}_service".replace('-', '_')
         def folderPath = "/opt/${folderName}"
@@ -116,6 +135,8 @@ private void deployToServers(String envName, String version, String projectDir, 
                 sudo ln -sfn "${remoteVersionedJar}" "${remoteActiveLink}"
                 sudo chown -h dvdtheque-user:java-app-gr "${remoteActiveLink}"
                 sudo systemctl start "${serviceName}.service"
+
+                sudo ls -1t "${remoteReleasesDir}/${projectDir}-"*.jar 2>/dev/null | tail -n +6 | sudo xargs -r rm -f
 
                 systemctl is-active "${serviceName}.service" || (sudo journalctl -u "${serviceName}.service" -n 30 && exit 1)
             '
