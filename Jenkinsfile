@@ -1,6 +1,22 @@
 pipeline {
     agent any
 
+    parameters {
+        choice(name: 'env_deploy', choices: ['dev', 'prod'], description: 'Environnement cible')
+        choice(name: 'project', choices: [
+            'commons',
+            'dvdtheque-commons',
+            'service-config',
+            'eureka',
+            'api-gateway',
+            'dvdtheque-rest',
+            'dvdtheque-tmdb',
+            'dvdtheque-batch',
+            'dvdtheque-allocine'
+        ], description: 'Projet ou microservice à builder et déployer')
+        choice(name: 'bump_develop_on_prod', choices: ['none', 'patch', 'minor'], description: 'Incrémenter la version SNAPSHOT sur develop après un déploiement prod')
+    }
+
     tools {
         maven 'Maven 3.9.12'
         jdk 'jdk25'
@@ -16,6 +32,7 @@ pipeline {
         ARTIFACTORY_RELEASE_REPO = 'maven-local'
         COMMONS_GROUP_ID = 'fr.bluechipit.dvdtheque.commons'
 
+        GIT_CREDENTIALS_ID = 'git-ssh-credentials-id'
         JAVA_OPTS = '-Djava.io.tmpdir=/var/tmp/exportDir'
         ENV = "${params.env_deploy}"
     }
@@ -26,14 +43,16 @@ pipeline {
                 script {
                     gitCheckout(ENV)
                     env.GIT_COMMIT_SHORT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
-                    env.VERSION = getArtifactVersion(ENV)
+                    env.RAW_POM_VERSION = readPomVersion()
+                    env.VERSION = getArtifactVersion(ENV, env.RAW_POM_VERSION)
                 }
 
-                echo "Preparing ${params.project} for ${ENV} version ${env.VERSION}"
+                echo "Preparing ${params.project} for ${ENV} (POM: ${env.RAW_POM_VERSION} -> Artifact: ${env.VERSION})"
                 sh """
-                    echo "VERSION = ${env.VERSION}"
-                    echo "PROJECT = ${params.project}"
-                    echo "ENV = ${ENV}"
+                    echo "RAW_POM_VERSION = ${env.RAW_POM_VERSION}"
+                    echo "VERSION         = ${env.VERSION}"
+                    echo "PROJECT         = ${params.project}"
+                    echo "ENV             = ${ENV}"
                 """
                 sh 'java -version'
                 sh 'javac -version'
@@ -83,6 +102,25 @@ pipeline {
                 }
             }
         }
+
+        stage('Release Tag & Bump Develop') {
+            when {
+                expression { env.ENV == 'prod' }
+            }
+            steps {
+                script {
+                    tagReleaseOnMain(env.VERSION, params.project, env.GIT_CREDENTIALS_ID)
+
+                    if (params.bump_develop_on_prod != 'none') {
+                        def nextSnapshot = bumpNextSnapshotVersion(env.RAW_POM_VERSION, params.bump_develop_on_prod)
+                        echo "Bumping develop version from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_develop_on_prod})"
+                        updateAndPushDevelopVersion(nextSnapshot, env.GIT_CREDENTIALS_ID)
+                    } else {
+                        echo "bump_develop_on_prod=none : develop version unchanged."
+                    }
+                }
+            }
+        }
     }
 
     post {
@@ -123,23 +161,71 @@ private void deployToServers(Map args) {
         sh """
             set -euo pipefail
             scp -o StrictHostKeyChecking=yes "${jarPath}" "jenkins@${cleanIp}:${remoteTmpJar}"
+        """
 
-            ssh -o StrictHostKeyChecking=yes "jenkins@${cleanIp}" '
-                set -euo pipefail
-                sudo mkdir -p "${remoteReleasesDir}" "${folderPath}/logs"
-                sudo cp "${remoteTmpJar}" "${remoteVersionedJar}"
-                rm -f "${remoteTmpJar}"
-                sudo chown -R dvdtheque-user:java-app-gr "${folderPath}"
+        sh """
+            set -euo pipefail
+            ssh -o StrictHostKeyChecking=yes "jenkins@${cleanIp}" \
+                "REMOTE_RELEASES_DIR='${remoteReleasesDir}' \
+                 FOLDER_PATH='${folderPath}' \
+                 REMOTE_VERSIONED_JAR='${remoteVersionedJar}' \
+                 REMOTE_ACTIVE_LINK='${remoteActiveLink}' \
+                 REMOTE_TMP_JAR='${remoteTmpJar}' \
+                 VERSIONED_JAR_NAME='${versionedJarName}' \
+                 PROJECT_DIR='${projectDir}' \
+                 SERVICE_NAME='${serviceName}' \
+                 bash -s" << 'EOF'
+set -euo pipefail
 
-                sudo systemctl stop "${serviceName}.service"
-                sudo ln -sfn "${remoteVersionedJar}" "${remoteActiveLink}"
-                sudo chown -h dvdtheque-user:java-app-gr "${remoteActiveLink}"
-                sudo systemctl start "${serviceName}.service"
+sudo mkdir -p "\$REMOTE_RELEASES_DIR" "\$FOLDER_PATH/logs"
 
-                sudo ls -1t "${remoteReleasesDir}/${projectDir}-"*.jar 2>/dev/null | tail -n +6 | sudo xargs -r rm -f
+PREV_JAR=""
+if [ -L "\$REMOTE_ACTIVE_LINK" ]; then
+    RESOLVED_PREV="\$(readlink -f "\$REMOTE_ACTIVE_LINK" || true)"
+    if [ -n "\$RESOLVED_PREV" ] && [ -f "\$RESOLVED_PREV" ] && [ "\$RESOLVED_PREV" != "\$REMOTE_VERSIONED_JAR" ]; then
+        PREV_JAR="\$RESOLVED_PREV"
+    fi
+fi
 
-                systemctl is-active "${serviceName}.service" || (sudo journalctl -u "${serviceName}.service" -n 30 && exit 1)
-            '
+sudo cp "\$REMOTE_TMP_JAR" "\$REMOTE_VERSIONED_JAR"
+rm -f "\$REMOTE_TMP_JAR"
+sudo chown -R dvdtheque-user:java-app-gr "\$FOLDER_PATH"
+
+sudo systemctl stop "\$SERVICE_NAME.service"
+sudo ln -sfn "\$REMOTE_VERSIONED_JAR" "\$REMOTE_ACTIVE_LINK"
+sudo chown -h dvdtheque-user:java-app-gr "\$REMOTE_ACTIVE_LINK"
+
+set +e
+sudo systemctl start "\$SERVICE_NAME.service"
+START_RC=\$?
+sleep 3
+systemctl is-active --quiet "\$SERVICE_NAME.service"
+ACTIVE_RC=\$?
+set -e
+
+if [ "\$START_RC" -ne 0 ] || [ "\$ACTIVE_RC" -ne 0 ]; then
+    echo "ERROR: \$SERVICE_NAME.service failed to start with \$VERSIONED_JAR_NAME on \$(hostname)" >&2
+    sudo journalctl -u "\$SERVICE_NAME.service" -n 40 --no-pager >&2 || true
+
+    if [ -n "\$PREV_JAR" ]; then
+        echo "Rolling back \$SERVICE_NAME.service to \$PREV_JAR..." >&2
+        sudo ln -sfn "\$PREV_JAR" "\$REMOTE_ACTIVE_LINK"
+        sudo chown -h dvdtheque-user:java-app-gr "\$REMOTE_ACTIVE_LINK"
+        if sudo systemctl start "\$SERVICE_NAME.service" && sleep 3 && systemctl is-active --quiet "\$SERVICE_NAME.service"; then
+            echo "Rollback succeeded: active JAR is now \$(readlink -f "\$REMOTE_ACTIVE_LINK")" >&2
+        else
+            echo "CRITICAL: Rollback also failed for \$SERVICE_NAME.service" >&2
+            sudo journalctl -u "\$SERVICE_NAME.service" -n 40 --no-pager >&2 || true
+        fi
+    else
+        echo "No previous valid JAR found for rollback." >&2
+    fi
+    exit 1
+fi
+
+sudo ls -1t "\$REMOTE_RELEASES_DIR/\$PROJECT_DIR-"*.jar 2>/dev/null | tail -n +6 | sudo xargs -r rm -f
+echo "Deployed \$VERSIONED_JAR_NAME successfully (\$(readlink -f "\$REMOTE_ACTIVE_LINK"))"
+EOF
         """
     }
 }
@@ -149,6 +235,7 @@ private void gitCheckout(String envName) {
 
     if (envName == 'dev') {
         sh """
+            set -euo pipefail
             git fetch --prune origin
             git checkout --force develop
             git reset --hard origin/develop
@@ -156,6 +243,7 @@ private void gitCheckout(String envName) {
         """
     } else if (envName == 'prod') {
         sh """
+            set -euo pipefail
             git fetch --prune origin
             git checkout --force main
             git reset --hard origin/main
@@ -181,9 +269,8 @@ private String readPomVersion() {
     return pomVersion
 }
 
-private String getArtifactVersion(String envName) {
-    def rawVersion = readPomVersion()
-    def baseVersion = rawVersion.replaceAll(/-SNAPSHOT$/, '')
+private String getArtifactVersion(String envName, String rawPomVersion) {
+    def baseVersion = rawPomVersion.replaceAll(/-SNAPSHOT$/, '')
 
     if (envName == 'dev') {
         return "${baseVersion}-SNAPSHOT"
@@ -192,6 +279,85 @@ private String getArtifactVersion(String envName) {
         return baseVersion
     }
     error "Cannot determine artifact version for environment: ${envName}"
+}
+
+private String bumpNextSnapshotVersion(String currentPomVersion, String bumpType) {
+    def cleanVersion = currentPomVersion.replaceAll(/-SNAPSHOT$/, '')
+    def parts = cleanVersion.tokenize('.')
+    if (parts.size() < 3) {
+        error "Version format not supported for auto-bump: ${currentPomVersion}"
+    }
+
+    int major = parts[0].toInteger()
+    int minor = parts[1].toInteger()
+    int patch = parts[2].toInteger()
+
+    if (bumpType == 'minor') {
+        minor += 1
+        patch = 0
+    } else if (bumpType == 'patch') {
+        patch += 1
+    } else {
+        error "Unsupported bumpType: ${bumpType}"
+    }
+
+    return "${major}.${minor}.${patch}-SNAPSHOT"
+}
+
+private void tagReleaseOnMain(String releaseVersion, String projectName, String gitCredentialsId) {
+    def tagName = "v${releaseVersion}-${projectName}"
+
+    sshagent([gitCredentialsId]) {
+        sh """
+            set -euo pipefail
+            git config user.name "Jenkins CI"
+            git config user.email "jenkins@bluechipit.local"
+            if git rev-parse -q --verify "refs/tags/${tagName}" >/dev/null; then
+                echo "Tag ${tagName} already exists locally, skipping tag creation."
+            else
+                git tag -a "${tagName}" -m "Release ${releaseVersion} (${projectName}) deployed to prod"
+                git push origin "${tagName}"
+                echo "Pushed release tag ${tagName}"
+            fi
+        """
+    }
+}
+
+private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitCredentialsId) {
+    configFileProvider([
+        configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
+    ]) {
+        sh """
+            set -euo pipefail
+            git fetch --prune origin
+            git checkout --force develop
+            git reset --hard origin/develop
+            git clean -fdq
+
+            mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
+                -DnewVersion=${nextSnapshotVersion} \
+                -DgenerateBackupPoms=false
+
+            test -z "\$(find . -name '*.versionsBackup')"
+            git status --short
+
+            ACTUAL_VER=\$(cd dvdtheque-commons && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
+            echo "Verified POM version on develop: \${ACTUAL_VER}"
+            test "\${ACTUAL_VER}" = "${nextSnapshotVersion}"
+        """
+    }
+
+    sshagent([gitCredentialsId]) {
+        sh """
+            set -euo pipefail
+            git config user.name "Jenkins CI"
+            git config user.email "jenkins@bluechipit.local"
+            git add -u
+            git diff --cached --quiet || git commit -m "chore(release): bump develop version to ${nextSnapshotVersion} [skip ci]"
+            git push origin HEAD:develop
+            git ls-remote --heads origin develop
+        """
+    }
 }
 
 private void prepareTmpExportDir() {
