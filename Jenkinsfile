@@ -32,7 +32,6 @@ pipeline {
         ARTIFACTORY_RELEASE_REPO = 'maven-local'
         COMMONS_GROUP_ID = 'fr.bluechipit.dvdtheque.commons'
 
-        GIT_CREDENTIALS_ID = 'git-ssh-credentials-id'
         JAVA_OPTS = '-Djava.io.tmpdir=/var/tmp/exportDir'
         ENV = "${params.env_deploy}"
     }
@@ -109,12 +108,12 @@ pipeline {
             }
             steps {
                 script {
-                    tagReleaseOnMain(env.VERSION, params.project, env.GIT_CREDENTIALS_ID)
+                    tagReleaseOnMain(env.VERSION, params.project)
 
                     if (params.bump_develop_on_prod != 'none') {
                         def nextSnapshot = bumpNextSnapshotVersion(env.RAW_POM_VERSION, params.bump_develop_on_prod)
                         echo "Bumping develop version from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_develop_on_prod})"
-                        updateAndPushDevelopVersion(nextSnapshot, env.GIT_CREDENTIALS_ID)
+                        updateAndPushDevelopVersion(nextSnapshot)
                     } else {
                         echo "bump_develop_on_prod=none : develop version unchanged."
                     }
@@ -304,26 +303,24 @@ private String bumpNextSnapshotVersion(String currentPomVersion, String bumpType
     return "${major}.${minor}.${patch}-SNAPSHOT"
 }
 
-private void tagReleaseOnMain(String releaseVersion, String projectName, String gitCredentialsId) {
+private void tagReleaseOnMain(String releaseVersion, String projectName) {
     def tagName = "v${releaseVersion}-${projectName}"
 
-    sshagent([gitCredentialsId]) {
-        sh """
-            set -euo pipefail
-            git config user.name "Jenkins CI"
-            git config user.email "jenkins@bluechipit.local"
-            if git rev-parse -q --verify "refs/tags/${tagName}" >/dev/null; then
-                echo "Tag ${tagName} already exists locally, skipping tag creation."
-            else
-                git tag -a "${tagName}" -m "Release ${releaseVersion} (${projectName}) deployed to prod"
-                git push origin "${tagName}"
-                echo "Pushed release tag ${tagName}"
-            fi
-        """
-    }
+    sh """
+        set -euo pipefail
+        git config user.name "Jenkins CI"
+        git config user.email "jenkins@bluechipit.local"
+        if git rev-parse -q --verify "refs/tags/${tagName}" >/dev/null; then
+            echo "Tag ${tagName} already exists locally, skipping tag creation."
+        else
+            git tag -a "${tagName}" -m "Release ${releaseVersion} (${projectName}) deployed to prod"
+            git push origin "${tagName}"
+            echo "Pushed release tag ${tagName}"
+        fi
+    """
 }
 
-private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitCredentialsId) {
+private void updateAndPushDevelopVersion(String nextSnapshotVersion) {
     configFileProvider([
         configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
     ]) {
@@ -344,12 +341,7 @@ private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitC
             ACTUAL_VER=\$(cd dvdtheque-commons && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
             echo "Verified POM version on develop: \${ACTUAL_VER}"
             test "\${ACTUAL_VER}" = "${nextSnapshotVersion}"
-        """
-    }
 
-    sshagent([gitCredentialsId]) {
-        sh """
-            set -euo pipefail
             git config user.name "Jenkins CI"
             git config user.email "jenkins@bluechipit.local"
             git add -u
