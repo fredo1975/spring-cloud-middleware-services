@@ -70,13 +70,13 @@ pipeline {
                     }
 
                     def serviceMap = [
-                        'service-config':     [dir: 'config-service',           service: 'dvdtheque-server-config',      needsCommons: false],
-                        'eureka':             [dir: 'discovery-service',        service: 'dvdtheque-discovery-server',   needsCommons: false],
-                        'api-gateway':        [dir: 'api-gateway-service',      service: 'dvdtheque-api-gateway-server', needsCommons: false],
-                        'dvdtheque-rest':     [dir: 'dvdtheque-service',        service: 'dvdtheque-rest',                 needsCommons: true],
-                        'dvdtheque-tmdb':     [dir: 'dvdtheque-tmdb-service',   service: 'dvdtheque-tmdb',                 needsCommons: true],
-                        'dvdtheque-batch':    [dir: 'dvdtheque-batch-service',  service: 'dvdtheque-batch',                needsCommons: true],
-                        'dvdtheque-allocine': [dir: 'dvdtheque-allocine-service', service: 'dvdtheque-allocine',          needsCommons: true]
+                        'service-config':     [dir: 'config-service',           service: 'dvdtheque-server-config'],
+                        'eureka':             [dir: 'discovery-service',        service: 'dvdtheque-discovery-server'],
+                        'api-gateway':        [dir: 'api-gateway-service',      service: 'dvdtheque-api-gateway-server'],
+                        'dvdtheque-rest':     [dir: 'dvdtheque-service',        service: 'dvdtheque-rest'],
+                        'dvdtheque-tmdb':     [dir: 'dvdtheque-tmdb-service',   service: 'dvdtheque-tmdb'],
+                        'dvdtheque-batch':    [dir: 'dvdtheque-batch-service',  service: 'dvdtheque-batch'],
+                        'dvdtheque-allocine': [dir: 'dvdtheque-allocine-service', service: 'dvdtheque-allocine']
                     ]
 
                     def config = serviceMap[params.project]
@@ -85,7 +85,7 @@ pipeline {
                     }
 
                     dir(config.dir) {
-                        def jarPath = buildAndDeployService(ENV, env.VERSION, config.dir, config.service, config.needsCommons)
+                        def jarPath = buildAndDeployService(ENV, env.VERSION, config.dir, config.service)
                         def targetIp = null
                         if (params.project == 'dvdtheque-batch' || params.project == 'dvdtheque-allocine') {
                             targetIp = (ENV == 'prod') ? '192.168.1.108' : null
@@ -420,7 +420,7 @@ private void buildAndDeployCommons(String envName, String version) {
     }
 }
 
-private String buildAndDeployService(String envName, String version, String projectDir, String serviceName, boolean needsCommons) {
+private String buildAndDeployService(String envName, String version, String projectDir, String serviceName) {
     def jarFile = "target/${projectDir}-${version}.jar"
     def deployRepoId = (envName == 'dev') ? 'artifactory-snapshots' : 'artifactory-releases'
     def deployRepoKey = (envName == 'dev') ? ARTIFACTORY_SNAPSHOT_REPO : ARTIFACTORY_RELEASE_REPO
@@ -437,17 +437,6 @@ private String buildAndDeployService(String envName, String version, String proj
                 -DnewVersion=${version} \
                 -DgenerateBackupPoms=false
         """
-
-        if (needsCommons) {
-            sh """
-                set -e
-                mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:use-dep-version \
-                    -Dincludes=${COMMONS_GROUP_ID}:dvdtheque-commons \
-                    -DdepVersion=${version} \
-                    -DallowSnapshots=true \
-                    -DgenerateBackupPoms=false
-            """
-        }
 
         prepareTmpExportDir()
         sh """
