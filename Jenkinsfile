@@ -317,6 +317,18 @@ private void tagReleaseOnMain(String releaseVersion, String projectName, String 
 }
 
 private void updateAndPushMainVersion(String nextSnapshotVersion, String gitCredentialsId) {
+    def moduleDirs = [
+        'dvdtheque-commons',
+        'config-service',
+        'discovery-service',
+        'api-gateway-service',
+        'dvdtheque-service',
+        'dvdtheque-tmdb-service',
+        'dvdtheque-batch-service',
+        'dvdtheque-allocine-service'
+    ]
+    def modulesList = moduleDirs.join(' ')
+
     configFileProvider([
         configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
     ]) {
@@ -333,9 +345,19 @@ private void updateAndPushMainVersion(String nextSnapshotVersion, String gitCred
                 git reset --hard origin/main
                 git clean -fdq
 
-                mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
-                    -DnewVersion=${nextSnapshotVersion} \
-                    -DgenerateBackupPoms=false
+                for mod in ${modulesList}; do
+                    if [ -f "\$mod/pom.xml" ]; then
+                        echo "Updating \$mod/pom.xml to ${nextSnapshotVersion}"
+                        (
+                            cd "\$mod"
+                            mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
+                                -DnewVersion=${nextSnapshotVersion} \
+                                -DgenerateBackupPoms=false
+                        )
+                    else
+                        echo "Skipping \$mod (no pom.xml found)"
+                    fi
+                done
 
                 test -z "\$(find . -name '*.versionsBackup')"
                 git status --short
