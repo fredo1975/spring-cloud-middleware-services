@@ -14,7 +14,7 @@ pipeline {
             'dvdtheque-batch',
             'dvdtheque-allocine'
         ], description: 'Projet ou microservice à builder et déployer')
-        choice(name: 'bump_develop_on_prod', choices: ['none', 'patch', 'minor'], description: 'Incrémenter la version SNAPSHOT sur develop après un déploiement prod')
+        choice(name: 'bump_main_on_prod', choices: ['patch', 'minor', 'none'], description: 'Incrémenter la version SNAPSHOT sur main après un déploiement prod')
     }
 
     tools {
@@ -41,13 +41,13 @@ pipeline {
         stage('Initialize') {
             steps {
                 script {
-                    gitCheckout(ENV)
+                    checkoutMain()
                     env.GIT_COMMIT_SHORT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
                     env.RAW_POM_VERSION = readPomVersion()
                     env.VERSION = getArtifactVersion(ENV, env.RAW_POM_VERSION)
                 }
 
-                echo "Preparing ${params.project} for ${ENV} (POM: ${env.RAW_POM_VERSION} -> Artifact: ${env.VERSION})"
+                echo "Trunk-based (main) | ${params.project} -> ${ENV} (POM: ${env.RAW_POM_VERSION} | Artifact: ${env.VERSION})"
                 sh """
                     echo "RAW_POM_VERSION = ${env.RAW_POM_VERSION}"
                     echo "VERSION         = ${env.VERSION}"
@@ -103,7 +103,7 @@ pipeline {
             }
         }
 
-        stage('Release Tag & Bump Develop') {
+        stage('Release Tag & Bump Main') {
             when {
                 expression { env.ENV == 'prod' }
             }
@@ -111,12 +111,12 @@ pipeline {
                 script {
                     tagReleaseOnMain(env.VERSION, params.project, env.GIT_CREDENTIALS_ID)
 
-                    if (params.bump_develop_on_prod != 'none') {
-                        def nextSnapshot = bumpNextSnapshotVersion(env.RAW_POM_VERSION, params.bump_develop_on_prod)
-                        echo "Bumping develop version from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_develop_on_prod})"
-                        updateAndPushDevelopVersion(nextSnapshot, env.GIT_CREDENTIALS_ID)
+                    if (params.bump_main_on_prod != 'none') {
+                        def nextSnapshot = bumpNextSnapshotVersion(env.RAW_POM_VERSION, params.bump_main_on_prod)
+                        echo "Bumping main version from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_main_on_prod})"
+                        updateAndPushMainVersion(nextSnapshot, env.GIT_CREDENTIALS_ID)
                     } else {
-                        echo "bump_develop_on_prod=none : develop version unchanged."
+                        echo "bump_main_on_prod=none : main version unchanged."
                     }
                 }
             }
@@ -230,28 +230,14 @@ EOF
     }
 }
 
-private void gitCheckout(String envName) {
-    sh "echo Checking out branch for ${envName}..."
-
-    if (envName == 'dev') {
-        sh """
-            set -euo pipefail
-            git fetch --prune origin
-            git checkout --force develop
-            git reset --hard origin/develop
-            git clean -fdq
-        """
-    } else if (envName == 'prod') {
-        sh """
-            set -euo pipefail
-            git fetch --prune origin
-            git checkout --force main
-            git reset --hard origin/main
-            git clean -fdq
-        """
-    } else {
-        error "Unsupported target environment: ${envName}"
-    }
+private void checkoutMain() {
+    sh """
+        set -euo pipefail
+        git fetch --prune origin
+        git checkout --force main
+        git reset --hard origin/main
+        git clean -fdq
+    """
 }
 
 private String readPomVersion() {
@@ -330,7 +316,7 @@ private void tagReleaseOnMain(String releaseVersion, String projectName, String 
     }
 }
 
-private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitCredentialsId) {
+private void updateAndPushMainVersion(String nextSnapshotVersion, String gitCredentialsId) {
     configFileProvider([
         configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
     ]) {
@@ -343,8 +329,8 @@ private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitC
                 trap 'git remote set-url origin "\$ORIG_URL"' EXIT
 
                 git fetch --prune origin
-                git checkout --force develop
-                git reset --hard origin/develop
+                git checkout --force main
+                git reset --hard origin/main
                 git clean -fdq
 
                 mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
@@ -355,15 +341,15 @@ private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitC
                 git status --short
 
                 ACTUAL_VER=\$(cd dvdtheque-commons && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
-                echo "Verified POM version on develop: \${ACTUAL_VER}"
+                echo "Verified POM version on main: \${ACTUAL_VER}"
                 test "\${ACTUAL_VER}" = "${nextSnapshotVersion}"
 
                 git config user.name "Jenkins CI"
                 git config user.email "jenkins@bluechipit.local"
                 git add -u
-                git diff --cached --quiet || git commit -m "chore(release): bump develop version to ${nextSnapshotVersion} [skip ci]"
-                git push origin HEAD:develop
-                git ls-remote --heads origin develop
+                git diff --cached --quiet || git commit -m "chore(release): bump main version to ${nextSnapshotVersion} [skip ci]"
+                git push origin HEAD:main
+                git ls-remote --heads origin main
             """
         }
     }
