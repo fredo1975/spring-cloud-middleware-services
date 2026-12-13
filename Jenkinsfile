@@ -14,7 +14,7 @@ pipeline {
             'dvdtheque-batch',
             'dvdtheque-allocine'
         ], description: 'Projet ou microservice à builder et déployer')
-        choice(name: 'bump_main_on_prod', choices: ['patch', 'minor', 'none'], description: 'Incrémenter la version SNAPSHOT sur main après un déploiement prod')
+        choice(name: 'bump_main_on_prod', choices: ['patch', 'minor', 'none'], description: 'Incrémenter la version SNAPSHOT du projet sélectionné sur main après un déploiement prod')
     }
 
     tools {
@@ -42,8 +42,9 @@ pipeline {
             steps {
                 script {
                     checkoutMain()
+                    def selectedDir = resolveProjectDir(params.project)
                     env.GIT_COMMIT_SHORT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
-                    env.RAW_POM_VERSION = readPomVersion()
+                    env.RAW_POM_VERSION = readPomVersion(selectedDir)
                     env.VERSION = getArtifactVersion(ENV, env.RAW_POM_VERSION)
                 }
 
@@ -112,9 +113,10 @@ pipeline {
                     tagReleaseOnMain(env.VERSION, params.project, env.GIT_CREDENTIALS_ID)
 
                     if (params.bump_main_on_prod != 'none') {
+                        def selectedDir = resolveProjectDir(params.project)
                         def nextSnapshot = bumpNextSnapshotVersion(env.RAW_POM_VERSION, params.bump_main_on_prod)
-                        echo "Bumping main version from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_main_on_prod})"
-                        updateAndPushMainVersion(nextSnapshot, env.GIT_CREDENTIALS_ID)
+                        echo "Bumping ${selectedDir}/pom.xml from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_main_on_prod})"
+                        updateAndPushMainVersion(selectedDir, nextSnapshot, env.GIT_CREDENTIALS_ID)
                     } else {
                         echo "bump_main_on_prod=none : main version unchanged."
                     }
@@ -128,6 +130,28 @@ pipeline {
             cleanWs()
         }
     }
+}
+
+private String resolveProjectDir(String projectName) {
+    if (projectName in ['commons', 'dvdtheque-commons']) {
+        return 'dvdtheque-commons'
+    }
+
+    def serviceDirs = [
+        'service-config':     'config-service',
+        'eureka':             'discovery-service',
+        'api-gateway':        'api-gateway-service',
+        'dvdtheque-rest':     'dvdtheque-service',
+        'dvdtheque-tmdb':     'dvdtheque-tmdb-service',
+        'dvdtheque-batch':    'dvdtheque-batch-service',
+        'dvdtheque-allocine': 'dvdtheque-allocine-service'
+    ]
+
+    def projectDir = serviceDirs[projectName]
+    if (!projectDir) {
+        error "Unknown project: ${projectName}"
+    }
+    return projectDir
 }
 
 private void deployToServers(Map args) {
@@ -240,9 +264,9 @@ private void checkoutMain() {
     """
 }
 
-private String readPomVersion() {
+private String readPomVersion(String projectDir) {
     def pomVersion = ''
-    dir('dvdtheque-commons') {
+    dir(projectDir) {
         pomVersion = sh(
             script: "mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version",
             returnStdout: true
@@ -250,7 +274,7 @@ private String readPomVersion() {
     }
 
     if (!pomVersion || pomVersion == 'null') {
-        error "Unable to read project.version from dvdtheque-commons/pom.xml"
+        error "Unable to read project.version from ${projectDir}/pom.xml"
     }
     return pomVersion
 }
@@ -316,19 +340,7 @@ private void tagReleaseOnMain(String releaseVersion, String projectName, String 
     }
 }
 
-private void updateAndPushMainVersion(String nextSnapshotVersion, String gitCredentialsId) {
-    def moduleDirs = [
-        'dvdtheque-commons',
-        'config-service',
-        'discovery-service',
-        'api-gateway-service',
-        'dvdtheque-service',
-        'dvdtheque-tmdb-service',
-        'dvdtheque-batch-service',
-        'dvdtheque-allocine-service'
-    ]
-    def modulesList = moduleDirs.join(' ')
-
+private void updateAndPushMainVersion(String projectDir, String nextSnapshotVersion, String gitCredentialsId) {
     configFileProvider([
         configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
     ]) {
@@ -345,31 +357,25 @@ private void updateAndPushMainVersion(String nextSnapshotVersion, String gitCred
                 git reset --hard origin/main
                 git clean -fdq
 
-                for mod in ${modulesList}; do
-                    if [ -f "\$mod/pom.xml" ]; then
-                        echo "Updating \$mod/pom.xml to ${nextSnapshotVersion}"
-                        (
-                            cd "\$mod"
-                            mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
-                                -DnewVersion=${nextSnapshotVersion} \
-                                -DgenerateBackupPoms=false
-                        )
-                    else
-                        echo "Skipping \$mod (no pom.xml found)"
-                    fi
-                done
+                test -f "${projectDir}/pom.xml"
+                (
+                    cd "${projectDir}"
+                    mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
+                        -DnewVersion=${nextSnapshotVersion} \
+                        -DgenerateBackupPoms=false
+                )
 
                 test -z "\$(find . -name '*.versionsBackup')"
                 git status --short
 
-                ACTUAL_VER=\$(cd dvdtheque-commons && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
-                echo "Verified POM version on main: \${ACTUAL_VER}"
+                ACTUAL_VER=\$(cd "${projectDir}" && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
+                echo "Verified ${projectDir}/pom.xml version on main: \${ACTUAL_VER}"
                 test "\${ACTUAL_VER}" = "${nextSnapshotVersion}"
 
                 git config user.name "Jenkins CI"
                 git config user.email "jenkins@bluechipit.local"
-                git add -u
-                git diff --cached --quiet || git commit -m "chore(release): bump main version to ${nextSnapshotVersion} [skip ci]"
+                git add "${projectDir}/pom.xml"
+                git diff --cached --quiet || git commit -m "chore(release): bump ${projectDir} version to ${nextSnapshotVersion} [skip ci]"
                 git push origin HEAD:main
                 git ls-remote --heads origin main
             """
