@@ -32,6 +32,7 @@ pipeline {
         ARTIFACTORY_RELEASE_REPO = 'maven-local'
         COMMONS_GROUP_ID = 'fr.bluechipit.dvdtheque.commons'
 
+        GIT_CREDENTIALS_ID = 'github-pat-credentials'
         JAVA_OPTS = '-Djava.io.tmpdir=/var/tmp/exportDir'
         ENV = "${params.env_deploy}"
     }
@@ -108,12 +109,12 @@ pipeline {
             }
             steps {
                 script {
-                    tagReleaseOnMain(env.VERSION, params.project)
+                    tagReleaseOnMain(env.VERSION, params.project, env.GIT_CREDENTIALS_ID)
 
                     if (params.bump_develop_on_prod != 'none') {
                         def nextSnapshot = bumpNextSnapshotVersion(env.RAW_POM_VERSION, params.bump_develop_on_prod)
                         echo "Bumping develop version from ${env.RAW_POM_VERSION} to ${nextSnapshot} (${params.bump_develop_on_prod})"
-                        updateAndPushDevelopVersion(nextSnapshot)
+                        updateAndPushDevelopVersion(nextSnapshot, env.GIT_CREDENTIALS_ID)
                     } else {
                         echo "bump_develop_on_prod=none : develop version unchanged."
                     }
@@ -303,52 +304,68 @@ private String bumpNextSnapshotVersion(String currentPomVersion, String bumpType
     return "${major}.${minor}.${patch}-SNAPSHOT"
 }
 
-private void tagReleaseOnMain(String releaseVersion, String projectName) {
+private void tagReleaseOnMain(String releaseVersion, String projectName, String gitCredentialsId) {
     def tagName = "v${releaseVersion}-${projectName}"
 
-    sh """
-        set -euo pipefail
-        git config user.name "Jenkins CI"
-        git config user.email "jenkins@bluechipit.local"
-        if git rev-parse -q --verify "refs/tags/${tagName}" >/dev/null; then
-            echo "Tag ${tagName} already exists locally, skipping tag creation."
-        else
-            git tag -a "${tagName}" -m "Release ${releaseVersion} (${projectName}) deployed to prod"
+    withCredentials([usernamePassword(credentialsId: gitCredentialsId, usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+        sh """
+            set -euo pipefail
+            git config user.name "Jenkins CI"
+            git config user.email "jenkins@bluechipit.local"
+
+            if git rev-parse -q --verify "refs/tags/${tagName}" >/dev/null; then
+                echo "Tag ${tagName} already exists locally, skipping tag creation."
+            else
+                git tag -a "${tagName}" -m "Release ${releaseVersion} (${projectName}) deployed to prod"
+            fi
+
+            ORIG_URL="\$(git remote get-url origin)"
+            AUTH_URL="\$(echo "\$ORIG_URL" | sed -E "s#https://#https://\${GIT_USER}:\${GIT_TOKEN}@#")"
+            git remote set-url origin "\$AUTH_URL"
+            trap 'git remote set-url origin "\$ORIG_URL"' EXIT
+
             git push origin "${tagName}"
             echo "Pushed release tag ${tagName}"
-        fi
-    """
+        """
+    }
 }
 
-private void updateAndPushDevelopVersion(String nextSnapshotVersion) {
+private void updateAndPushDevelopVersion(String nextSnapshotVersion, String gitCredentialsId) {
     configFileProvider([
         configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_XML')
     ]) {
-        sh """
-            set -euo pipefail
-            git fetch --prune origin
-            git checkout --force develop
-            git reset --hard origin/develop
-            git clean -fdq
+        withCredentials([usernamePassword(credentialsId: gitCredentialsId, usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+            sh """
+                set -euo pipefail
+                ORIG_URL="\$(git remote get-url origin)"
+                AUTH_URL="\$(echo "\$ORIG_URL" | sed -E "s#https://#https://\${GIT_USER}:\${GIT_TOKEN}@#")"
+                git remote set-url origin "\$AUTH_URL"
+                trap 'git remote set-url origin "\$ORIG_URL"' EXIT
 
-            mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
-                -DnewVersion=${nextSnapshotVersion} \
-                -DgenerateBackupPoms=false
+                git fetch --prune origin
+                git checkout --force develop
+                git reset --hard origin/develop
+                git clean -fdq
 
-            test -z "\$(find . -name '*.versionsBackup')"
-            git status --short
+                mvn -B -s "\${SETTINGS_XML}" org.codehaus.mojo:versions-maven-plugin:2.8.1:set \
+                    -DnewVersion=${nextSnapshotVersion} \
+                    -DgenerateBackupPoms=false
 
-            ACTUAL_VER=\$(cd dvdtheque-commons && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
-            echo "Verified POM version on develop: \${ACTUAL_VER}"
-            test "\${ACTUAL_VER}" = "${nextSnapshotVersion}"
+                test -z "\$(find . -name '*.versionsBackup')"
+                git status --short
 
-            git config user.name "Jenkins CI"
-            git config user.email "jenkins@bluechipit.local"
-            git add -u
-            git diff --cached --quiet || git commit -m "chore(release): bump develop version to ${nextSnapshotVersion} [skip ci]"
-            git push origin HEAD:develop
-            git ls-remote --heads origin develop
-        """
+                ACTUAL_VER=\$(cd dvdtheque-commons && mvn -B -q -DforceStdout help:evaluate -Dexpression=project.version)
+                echo "Verified POM version on develop: \${ACTUAL_VER}"
+                test "\${ACTUAL_VER}" = "${nextSnapshotVersion}"
+
+                git config user.name "Jenkins CI"
+                git config user.email "jenkins@bluechipit.local"
+                git add -u
+                git diff --cached --quiet || git commit -m "chore(release): bump develop version to ${nextSnapshotVersion} [skip ci]"
+                git push origin HEAD:develop
+                git ls-remote --heads origin develop
+            """
+        }
     }
 }
 
