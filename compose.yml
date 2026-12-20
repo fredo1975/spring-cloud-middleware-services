@@ -124,7 +124,10 @@ services:
   dvdtheque-service:
     build:
       context: .
-      dockerfile: dvdtheque-service/Dockerfile
+      dockerfile: Dockerfile.service
+      args:
+          SERVICE_NAME: dvdtheque-service
+          WRAPPER_DIR: dvdtheque-service
       secrets:
         - maven_settings
     container_name: dvdtheque-service
@@ -140,7 +143,10 @@ services:
   tmdb-service:
     build:
       context: .
-      dockerfile: dvdtheque-tmdb-service/Dockerfile
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_NAME: dvdtheque-tmdb-service
+        WRAPPER_DIR: dvdtheque-service
       secrets:
         - maven_settings
     container_name: dvdtheque-tmdb-service
@@ -154,7 +160,10 @@ services:
   allocine-service:
     build:
       context: .
-      dockerfile: dvdtheque-allocine-service/Dockerfile
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_NAME: dvdtheque-allocine-service
+        WRAPPER_DIR: dvdtheque-service
       secrets:
         - maven_settings
     container_name: dvdtheque-allocine-service
@@ -170,7 +179,10 @@ services:
   batch-service:
     build:
       context: .
-      dockerfile: dvdtheque-batch-service/Dockerfile
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE_NAME: dvdtheque-batch-service
+        WRAPPER_DIR: dvdtheque-service
       secrets:
         - maven_settings
     container_name: dvdtheque-batch-service

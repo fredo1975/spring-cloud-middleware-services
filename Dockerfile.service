@@ -1,0 +1,93 @@
+# syntax=docker/dockerfile:1.7
+
+ARG SERVICE_NAME=dvdtheque-service
+ARG WRAPPER_DIR=dvdtheque-service
+
+FROM eclipse-temurin:25-jdk AS commons-build
+ARG WRAPPER_DIR
+WORKDIR /workspace
+
+COPY ${WRAPPER_DIR}/mvnw ${WRAPPER_DIR}/mvnw
+COPY ${WRAPPER_DIR}/.mvn ${WRAPPER_DIR}/.mvn
+COPY dvdtheque-commons/pom.xml dvdtheque-commons/pom.xml
+COPY dvdtheque-commons/src dvdtheque-commons/src
+
+RUN --mount=type=cache,id=maven-repo-v1,target=/root/.m2/repository,sharing=locked \
+    --mount=type=secret,id=maven_settings,required=true \
+    set -euo pipefail; \
+    REPO_DIR="/root/.m2/repository"; \
+    mkdir -p "${REPO_DIR}" /workspace/dvdtheque-commons/target; \
+    chmod +x "${WRAPPER_DIR}/mvnw"; \
+    ( \
+      cd dvdtheque-commons && \
+      "../${WRAPPER_DIR}/mvnw" install \
+        -B \
+        -ntp \
+        -e \
+        -s /run/secrets/maven_settings \
+        -Dmaven.repo.local="${REPO_DIR}" \
+        -DskipTests \
+    ) || { \
+      rc=$?; \
+      echo "=== commons build failed (exit=${rc}) ===" >&2; \
+      df -h "${REPO_DIR}" /workspace >&2 || true; \
+      exit "${rc}"; \
+    }
+
+RUN --mount=type=cache,id=maven-repo-v1,target=/root/.m2/repository,sharing=locked \
+    mkdir -p /out && \
+    cp /root/.m2/repository/fr/bluechipit/dvdtheque/commons/dvdtheque-commons/*/*.jar /out/ || \
+    cp /workspace/dvdtheque-commons/target/dvdtheque-commons-*.jar /out/
+
+
+FROM eclipse-temurin:25-jdk AS service-build
+ARG SERVICE_NAME
+ARG WRAPPER_DIR
+WORKDIR /workspace
+
+COPY ${WRAPPER_DIR}/mvnw ${WRAPPER_DIR}/mvnw
+COPY ${WRAPPER_DIR}/.mvn ${WRAPPER_DIR}/.mvn
+COPY ${SERVICE_NAME}/pom.xml ${SERVICE_NAME}/pom.xml
+COPY ${SERVICE_NAME}/src ${SERVICE_NAME}/src
+COPY --from=commons-build /out/ /tmp/commons-artifacts/
+COPY --from=commons-build /workspace/dvdtheque-commons/pom.xml /tmp/commons-artifacts/pom.xml
+
+RUN --mount=type=cache,id=maven-repo-v1,target=/root/.m2/repository,sharing=locked \
+    --mount=type=secret,id=maven_settings,required=true \
+    set -euo pipefail; \
+    REPO_DIR="/root/.m2/repository"; \
+    mkdir -p "${REPO_DIR}"; \
+    chmod +x "${WRAPPER_DIR}/mvnw"; \
+    JAR_FILE="$(find /tmp/commons-artifacts -maxdepth 1 -name 'dvdtheque-commons-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"; \
+    test -n "${JAR_FILE}"; \
+    "${WRAPPER_DIR}/mvnw" install:install-file \
+      -B \
+      -ntp \
+      -s /run/secrets/maven_settings \
+      -Dmaven.repo.local="${REPO_DIR}" \
+      -Dfile="${JAR_FILE}" \
+      -DpomFile=/tmp/commons-artifacts/pom.xml 2>/dev/null || true; \
+    ( \
+      cd "${SERVICE_NAME}" && \
+      "../${WRAPPER_DIR}/mvnw" package \
+        -B \
+        -ntp \
+        -e \
+        -s /run/secrets/maven_settings \
+        -Dmaven.repo.local="${REPO_DIR}" \
+        -DskipTests \
+    )
+
+
+FROM eclipse-temurin:25-jre AS runtime
+ARG SERVICE_NAME
+WORKDIR /app
+
+RUN addgroup --system app && adduser --system --ingroup app app
+
+COPY --from=service-build /workspace/${SERVICE_NAME}/target/*.jar /app/app.jar
+
+USER app
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]

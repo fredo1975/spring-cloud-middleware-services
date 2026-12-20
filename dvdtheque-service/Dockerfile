@@ -1,80 +1,94 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.7
 
-FROM eclipse-temurin:25-jdk AS deps
-WORKDIR /build
+FROM eclipse-temurin:25-jdk AS commons-build
+WORKDIR /workspace
 
-# 1. Install shared commons module into the cached Maven local repository
-COPY dvdtheque-commons/ dvdtheque-commons/
+# Copy Maven wrapper and POMs first for better layer caching
 COPY dvdtheque-service/mvnw dvdtheque-service/mvnw
-COPY dvdtheque-service/.mvn/ dvdtheque-service/.mvn/
+COPY dvdtheque-service/.mvn dvdtheque-service/.mvn
+COPY dvdtheque-commons/pom.xml dvdtheque-commons/pom.xml
+
+# Copy commons sources
+COPY dvdtheque-commons/src dvdtheque-commons/src
+
+RUN --mount=type=cache,id=maven-repo-v1,target=/root/.m2/repository,sharing=locked \
+    --mount=type=secret,id=maven_settings,required=true \
+    set -euo pipefail; \
+    REPO_DIR="/root/.m2/repository"; \
+    mkdir -p "${REPO_DIR}" /workspace/dvdtheque-commons/target; \
+    chmod +x dvdtheque-service/mvnw; \
+    ( \
+      cd dvdtheque-commons && \
+      ../dvdtheque-service/mvnw install \
+        -B \
+        -ntp \
+        -e \
+        -s /run/secrets/maven_settings \
+        -Dmaven.repo.local="${REPO_DIR}" \
+        -DskipTests \
+    ) || { \
+      rc=$?; \
+      echo "=== Maven build failed (exit=${rc}) ===" >&2; \
+      echo "REPO_DIR=${REPO_DIR}" >&2; \
+      df -h "${REPO_DIR}" /workspace >&2 || true; \
+      ls -la "${REPO_DIR}/org/codehaus/plexus/plexus-java/1.4.0" 2>&1 || true; \
+      exit "${rc}"; \
+    }
+
+# Stage the built artifact outside the BuildKit cache mount so downstream stages can COPY it deterministically
+RUN --mount=type=cache,id=maven-repo-v1,target=/root/.m2/repository,sharing=locked \
+    mkdir -p /out && \
+    cp /root/.m2/repository/fr/bluechipit/dvdtheque/commons/dvdtheque-commons/*/*.jar /out/ || \
+    cp /workspace/dvdtheque-commons/target/dvdtheque-commons-*.jar /out/
+
+
+FROM eclipse-temurin:25-jdk AS service-build
+WORKDIR /workspace
+
+COPY dvdtheque-service/mvnw dvdtheque-service/mvnw
+COPY dvdtheque-service/.mvn dvdtheque-service/.mvn
 COPY dvdtheque-service/pom.xml dvdtheque-service/pom.xml
-
-RUN --mount=type=cache,target=/root/.m2 \
-    --mount=type=secret,id=maven_settings \
-    chmod +x dvdtheque-service/mvnw && \
-    (cd dvdtheque-commons && ../dvdtheque-service/mvnw install -s /run/secrets/maven_settings -DskipTests)
-
-# 2. Pre-download service dependencies via Artifactory mirror (force refresh of cached misses)
-RUN --mount=type=cache,target=/root/.m2 \
-    --mount=type=secret,id=maven_settings \
-    cd dvdtheque-service && \
-    ./mvnw dependency:go-offline -s /run/secrets/maven_settings -U -DskipTests
-
-################################################################################
-
-FROM deps AS package
-WORKDIR /build
-
 COPY dvdtheque-service/src dvdtheque-service/src
 
-RUN --mount=type=cache,target=/root/.m2 \
-    --mount=type=secret,id=maven_settings \
-    cd dvdtheque-service && \
-    ./mvnw package -s /run/secrets/maven_settings -DskipTests && \
-    find target/ -maxdepth 1 -name "*.jar" \
-      ! -name "app.jar" \
-      ! -name "*-plain.jar" \
-      ! -name "original-*.jar" \
-      ! -name "*-sources.jar" \
-      ! -name "*-javadoc.jar" \
-      -exec cp -f {} target/app.jar \; && \
-    test -s target/app.jar
+# Seed the local repo cache with the dvdtheque-commons artifact built in the prior stage
+COPY --from=commons-build /out/ /tmp/commons-artifacts/
 
-################################################################################
+RUN --mount=type=cache,id=maven-repo-v1,target=/root/.m2/repository,sharing=locked \
+    --mount=type=secret,id=maven_settings,required=true \
+    set -euo pipefail; \
+    REPO_DIR="/root/.m2/repository"; \
+    mkdir -p "${REPO_DIR}"; \
+    chmod +x dvdtheque-service/mvnw; \
+    JAR_FILE="$(find /tmp/commons-artifacts -maxdepth 1 -name 'dvdtheque-commons-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"; \
+    test -n "${JAR_FILE}"; \
+    ../dvdtheque-service/mvnw install:install-file \
+      -B \
+      -ntp \
+      -s /run/secrets/maven_settings \
+      -Dmaven.repo.local="${REPO_DIR}" \
+      -Dfile="${JAR_FILE}" \
+      -DpomFile=/workspace/dvdtheque-commons/pom.xml 2>/dev/null || true; \
+    ( \
+      cd dvdtheque-service && \
+      ./mvnw package \
+        -B \
+        -ntp \
+        -e \
+        -s /run/secrets/maven_settings \
+        -Dmaven.repo.local="${REPO_DIR}" \
+        -DskipTests \
+    )
 
-FROM package AS extract
-WORKDIR /build
 
-RUN java -Djarmode=tools -jar dvdtheque-service/target/app.jar extract \
-    --layers dependencies,spring-boot-loader,snapshot-dependencies,application \
-    --destination target/extracted
-
-################################################################################
-
-FROM eclipse-temurin:25-jre AS final
-
-ARG UID=10001
-RUN adduser \
-    --disabled-password \
-    --gecos "" \
-    --home "/nonexistent" \
-    --shell "/sbin/nologin" \
-    --no-create-home \
-    --uid "${UID}" \
-    appuser
-
+FROM eclipse-temurin:25-jre AS runtime
 WORKDIR /app
 
-COPY --chown=appuser:appuser --from=extract /build/target/extracted/dependencies/ ./
-COPY --chown=appuser:appuser --from=extract /build/target/extracted/spring-boot-loader/ ./
-COPY --chown=appuser:appuser --from=extract /build/target/extracted/snapshot-dependencies/ ./
-COPY --chown=appuser:appuser --from=extract /build/target/extracted/application/ ./
+# Create a non-root user for runtime execution
+RUN addgroup --system app && adduser --system --ingroup app app
 
-USER appuser
+COPY --from=service-build /workspace/dvdtheque-service/target/*.jar /app/app.jar
 
-EXPOSE 8083 5005
+USER app
+EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8083/actuator/health || exit 1
-
-ENTRYPOINT ["sh", "-c", "exec java -Dspring.profiles.active=docker -Dspring.cloud.config.label=develop -agentlib:jdwp=transport=dt_socket,address=*:5005,server=y,suspend=n -Djava.security.egd=file:/dev/./urandom org.springframework.boot.loader.launch.JarLauncher"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
