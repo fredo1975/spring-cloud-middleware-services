@@ -1,3 +1,7 @@
+secrets:
+  maven_settings:
+    file: C:/Users/fredo/.docker/maven-settings.xml
+
 services:
   localhost:
     image: alpine:latest
@@ -121,6 +125,8 @@ services:
     build:
       context: .
       dockerfile: dvdtheque-service/Dockerfile
+      secrets:
+        - maven_settings
     container_name: dvdtheque-service
     environment:
       - TZ=Europe/Paris
@@ -135,6 +141,8 @@ services:
     build:
       context: .
       dockerfile: dvdtheque-tmdb-service/Dockerfile
+      secrets:
+        - maven_settings
     container_name: dvdtheque-tmdb-service
     environment:
       - TZ=Europe/Paris
@@ -147,6 +155,8 @@ services:
     build:
       context: .
       dockerfile: dvdtheque-allocine-service/Dockerfile
+      secrets:
+        - maven_settings
     container_name: dvdtheque-allocine-service
     environment:
       - TZ=Europe/Paris
@@ -161,6 +171,8 @@ services:
     build:
       context: .
       dockerfile: dvdtheque-batch-service/Dockerfile
+      secrets:
+        - maven_settings
     container_name: dvdtheque-batch-service
     environment:
       - TZ=Europe/Paris
@@ -209,6 +221,7 @@ services:
     depends_on:
       - prometheus
     network_mode: "service:localhost"
+
   frontend:
     build:
       context: ../../../javascript/angular/dvdtheque-frontend-mat
