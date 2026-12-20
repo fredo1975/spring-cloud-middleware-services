@@ -3,7 +3,7 @@ package fr.bluechipit.dvdtheque.dao.specifications.filter;
 import fr.bluechipit.dvdtheque.dao.domain.Dvd;
 import fr.bluechipit.dvdtheque.dao.domain.Genre;
 import jakarta.persistence.criteria.Join;
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 import specifications.filter.FilterOperation;
@@ -55,7 +55,7 @@ public class SpecificationFactory<T> {
 				Join join = null;
             	if(((String)criteria.getKey()).equalsIgnoreCase("realisateur") || ((String)criteria.getKey()).equalsIgnoreCase("acteur")) {
     				join = root.join(criteria.getKey());
-    				return builder.like(join.get("nom"), "%"+StringUtils.upperCase((String) criteria.getValue()) +"%");
+    				return builder.like(join.get("nom"), "%"+ StringUtils.upperCase((String) criteria.getValue()) +"%");
     			}else {
     				// means genre
     				join = root.join(criteria.getKey());
