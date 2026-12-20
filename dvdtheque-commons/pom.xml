@@ -21,16 +21,16 @@
     </properties>
     <dependencies>
         <!-- Note: Using commons-lang3 via Spring Boot parent instead of vulnerable commons-lang 2.6 -->
-        <!-- Apache POI 5.2.5 fixes CVE-2019-12415 (XXE vulnerability) -->
+        <!-- Apache POI 6.0.0 fixes CVE-2025-31672 and CVE-2019-12415 (XXE vulnerability) -->
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi</artifactId>
-            <version>5.2.5</version>
+            <version>6.0.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
-            <version>5.2.5</version>
+            <version>6.0.0</version>
         </dependency>
 
         <!-- Use commons-lang3 via Spring Boot BOM instead of legacy commons-lang 2.x -->
