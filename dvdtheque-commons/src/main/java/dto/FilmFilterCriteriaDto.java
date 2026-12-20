@@ -4,7 +4,7 @@ package dto;
 import enums.FilmFilterCriteriaType;
 import enums.FilmOrigine;
 import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 
 import java.util.HashSet;
 import java.util.Set;
