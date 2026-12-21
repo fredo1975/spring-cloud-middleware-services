@@ -13,7 +13,7 @@ import fr.bluechipit.dvdtheque.allocine.repository.FicheFilmRepository;
 import org.apache.commons.collections4.CollectionUtils;
 // commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
 import org.apache.commons.collections4.MapUtils;
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
