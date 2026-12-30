@@ -216,9 +216,9 @@ class FilmControllerTest {
 	@DisplayName("Devrait retourner les critiques presse Allocine par id")
 	void critiquePresseAllocineByIdTest() throws Exception {
 		CritiquePresseDto dto = new CritiquePresseDto();
-		dto.setId(1);
+		dto.setId(1L);
 		dto.setNewsSource("Le Monde");
-		given(filmService.findAllCritiquePresseByAllocineFilmById(42)).willReturn(Set.of(dto));
+		given(filmService.findAllCritiquePresseByAllocineFilmById(42L)).willReturn(Set.of(dto));
 
 		mockMvc.perform(get("/dvdtheque-service/films/allocine/byId").param("id", "42"))
 				.andExpect(status().isOk())
@@ -228,7 +228,7 @@ class FilmControllerTest {
 	@Test
 	@DisplayName("Devrait retourner 404 si aucune critique presse Allocine par id")
 	void critiquePresseAllocineByIdEmptyTest() throws Exception {
-		given(filmService.findAllCritiquePresseByAllocineFilmById(42)).willReturn(Set.of());
+		given(filmService.findAllCritiquePresseByAllocineFilmById(42L)).willReturn(Set.of());
 
 		mockMvc.perform(get("/dvdtheque-service/films/allocine/byId").param("id", "42"))
 				.andExpect(status().isNotFound());
@@ -472,5 +472,23 @@ class FilmControllerTest {
 						.with(csrf())
 						.content("query"))
 				.andExpect(status().isInternalServerError());
+	}
+
+	@Test
+	@DisplayName("Devrait accepter un identifiant Long supérieur à Integer.MAX_VALUE sur allocine/byId")
+	void critiquePresseAllocineByIdLargeLongTest() throws Exception {
+		long largeId = 3_000_000_000L;
+		CritiquePresseDto dto = new CritiquePresseDto();
+		dto.setId(1L); // Adapter en 1 si CritiquePresseDto.id est encore Integer
+		dto.setNewsSource("Télérama");
+
+		given(filmService.findAllCritiquePresseByAllocineFilmById(largeId)).willReturn(Set.of(dto));
+
+		mockMvc.perform(get("/dvdtheque-service/films/allocine/byId")
+						.param("id", String.valueOf(largeId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].newsSource").value("Télérama"));
+
+		verify(filmService).findAllCritiquePresseByAllocineFilmById(largeId);
 	}
 }

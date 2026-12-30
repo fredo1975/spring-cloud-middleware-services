@@ -18,7 +18,6 @@ import fr.bluechipit.dvdtheque.exception.FilmNotFoundException;
 import fr.bluechipit.dvdtheque.model.CritiquePresse;
 import fr.bluechipit.dvdtheque.model.ExcelFilmHandler;
 import fr.bluechipit.dvdtheque.model.FilmDto;
-// commons-collections4 remplace commons-collections 3.x (CVE-2023-2976)
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.RandomUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -36,12 +35,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.UriComponentsBuilder;
 import specifications.filter.PageRequestBuilder;
 import tmdb.model.*;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -57,7 +60,7 @@ public class FilmService {
 	private static final String NB_ACTEURS = "batch.save.nb.acteurs";
 	public static final String CACHE_GENRE = "genreCache";
 	IMap<Long, Genre> mapGenres;
-	
+
 	private final FilmDao filmDao;
 	private final GenreDao genreDao;
 	private final PersonneService personneService;
@@ -68,7 +71,11 @@ public class FilmService {
 	private final FilmSaveService filmSaveService;
 	private final SpecificationsBuilder<Film> builder;
 
-	public FilmService(FilmDao filmDao, GenreDao genreDao, PersonneService personneService, HazelcastInstance instance, ExcelFilmHandler excelFilmHandler,
+	public FilmService(FilmDao filmDao,
+					   GenreDao genreDao,
+					   PersonneService personneService,
+					   HazelcastInstance instance,
+					   ExcelFilmHandler excelFilmHandler,
 					   RestTemplate restTemplate,
 					   Environment environment,
 					   FilmSaveService filmSaveService,
@@ -88,18 +95,18 @@ public class FilmService {
 	public void init() {
 		mapGenres = instance.getMap(CACHE_GENRE);
 		List<Genre> allGenres = genreDao.findAll();
-		for(Genre genre : allGenres) {
+		for (Genre genre : allGenres) {
 			mapGenres.putIfAbsent((long) genre.getTmdbId(), genre);
 		}
 		logger.info("Loaded {} genres into cache", mapGenres.size());
 	}
 
-	public List<FilmDto> getAllFilms(){
+	public List<FilmDto> getAllFilms() {
 		Page<FilmDto> films = paginatedDtoSearch("", 1, null, "");
 		List<FilmDto> list = new ArrayList<>(films.getContent());
-		while(films.hasNext()) {
+		while (films.hasNext()) {
 			Pageable p = films.nextPageable();
-			films = paginatedDtoSearch("", p.getPageNumber()+1, null, "");
+			films = paginatedDtoSearch("", p.getPageNumber() + 1, null, "");
 			list.addAll(films.getContent());
 		}
 		return list;
@@ -179,7 +186,6 @@ public class FilmService {
 	private LocalDate fetchBestAvailableDate(Results results) {
 		LocalDate releaseDate = null;
 		try {
-			// Attempt 1: Specific TMDB Release Date service (FR release usually)
 			String url = environment.getRequiredProperty(TMDB_SERVICE_URL)
 					+ environment.getRequiredProperty(TMDB_SERVICE_RELEASE_DATE)
 					+ "?tmdbId=" + results.id();
@@ -189,12 +195,10 @@ public class FilmService {
 			logger.warn("Could not fetch specific release date for tmdbId={}, falling back to results object.", results.id());
 		}
 
-		// Attempt 2: Use the date string already present in the Results object
 		if (releaseDate == null && StringUtils.isNotEmpty(results.release_date())) {
-            releaseDate = LocalDate.parse(results.release_date());
-        }
+			releaseDate = LocalDate.parse(results.release_date());
+		}
 
-		// Attempt 3: Absolute fallback to avoid NullPointerExceptions in your app logic
 		if (releaseDate == null) {
 			releaseDate = LocalDate.parse("2000-01-01");
 		}
@@ -202,30 +206,32 @@ public class FilmService {
 	}
 
 	public List<Crew> retrieveTmdbDirectors(final Credits credits) {
-		return credits.getCrew().stream().filter(cred -> cred.getJob().equalsIgnoreCase("Director"))
+		return credits.getCrew().stream()
+				.filter(cred -> cred.getJob().equalsIgnoreCase("Director"))
 				.collect(Collectors.toList());
 	}
 
-	private void retrieveAndSetCredits(final boolean persistPersonne, final Results results,
+	private void retrieveAndSetCredits(final boolean persistPersonne,
+									   final Results results,
 									   final Film transformedfilm) {
 		Credits credits = restTemplate.getForObject(
 				environment.getRequiredProperty(TMDB_SERVICE_URL)
 						+ environment.getRequiredProperty(TMDB_SERVICE_CREDITS) + "?tmdbId=" + results.id(),
 				Credits.class);
-        assert credits != null;
-        if (CollectionUtils.isNotEmpty(credits.getCast())) {
+		assert credits != null;
+		if (CollectionUtils.isNotEmpty(credits.getCast())) {
 			int i = 1;
 			for (Cast cast : credits.getCast()) {
 				Personne personne;
 				if (!persistPersonne) {
-					personne = personneService.buildPersonne(StringUtils.upperCase(cast.getName()),
-							environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL)
-									+ cast.getProfile_path());
+					personne = personneService.buildPersonne(
+							StringUtils.upperCase(cast.getName()),
+							environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL) + cast.getProfile_path());
 					personne.setId(Long.valueOf(cast.getCast_id()));
 				} else {
-					personne = personneService.createOrRetrievePersonne(StringUtils.upperCase(cast.getName()),
-							environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL)
-									+ cast.getProfile_path());
+					personne = personneService.createOrRetrievePersonne(
+							StringUtils.upperCase(cast.getName()),
+							environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL) + cast.getProfile_path());
 				}
 				transformedfilm.getActeur().add(personne);
 				if (i++ == Integer.parseInt(environment.getRequiredProperty(NB_ACTEURS))) {
@@ -252,7 +258,8 @@ public class FilmService {
 		if (resultsByTmdbId == null) {
 			return null;
 		}
-		return new Results(resultsByTmdbId.id(),
+		return new Results(
+				resultsByTmdbId.id(),
 				resultsByTmdbId.title(),
 				resultsByTmdbId.original_title(),
 				resultsByTmdbId.poster_path(),
@@ -260,28 +267,19 @@ public class FilmService {
 				resultsByTmdbId.overview(),
 				resultsByTmdbId.runtime(),
 				resultsByTmdbId.genres().stream().map(Genres::id).collect(Collectors.toList()),
-				resultsByTmdbId.homepage());
+				resultsByTmdbId.homepage()
+		);
 	}
+
 	public Optional<FilmDto> saveFilm(Long tmdbId, String origine) {
-        if (checkIfTmdbFilmExists(tmdbId)) {
-            return Optional.empty();
-        }
+		if (checkIfTmdbFilmExists(tmdbId)) {
+			return Optional.empty();
+		}
 		FilmOrigine filmOrigine = FilmOrigine.valueOf(origine);
 		String tmdbUrl = String.format("%s%s?tmdbId=%s",
 				environment.getRequiredProperty(TMDB_SERVICE_URL),
 				environment.getRequiredProperty(FilmController.TMDB_SERVICE_RESULTS),
 				tmdbId);
-
-		/*
-		CompletableFuture<Film> tmdbFuture = CompletableFuture.supplyAsync(() -> {
-			ResultsByTmdbId results = restTemplate.getForObject(tmdbUrl, ResultsByTmdbId.class);
-			Results res = transformTmdbFilmToResults(results);
-			return transformTmdbFilmToDvdThequeFilm(null, res, new HashSet<>(), true);
-		});
-
-		CompletableFuture<Integer> ratingFuture = CompletableFuture.supplyAsync(() -> {
-			return retrieveAllocineFilmId(filmToSave);
-		});*/
 
 		return Optional.ofNullable(restTemplate.getForObject(tmdbUrl, ResultsByTmdbId.class))
 				.map(results -> {
@@ -289,47 +287,66 @@ public class FilmService {
 					return transformTmdbFilmToDvdThequeFilm(null, res, new HashSet<>(), true);
 				})
 				.map(filmToSave -> {
-					// 3. Enrich with Allocine Data
 					enrichWithAllocineId(filmToSave);
-
-					// 4. Apply Business Rules
 					prepareFilmForPersistence(filmToSave, filmOrigine);
-
-					// 5. Save
 					return FilmDto.of(filmSaveService.saveNewFilm(filmToSave));
 				});
-    }
-/*
-	private int retrieveAllocineFilmId(String titre,String titreO) {
-		String allocineUrl = String.format("%s%s?title=%s&titleO=%s",
-				environment.getRequiredProperty(ALLOCINE_SERVICE_URL),
-				environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE),
-				titre, titreO);
-
-		ResponseEntity<List<FicheFilmDto>> response = restTemplate.exchange(
-				allocineUrl, HttpMethod.GET, null, new ParameterizedTypeReference<List<FicheFilmDto>>() {});
-
-		return response.getBody() != null && !response.getBody().isEmpty() ? 0 : response.getBody().getFirst().getId();
-	}*/
+	}
 
 	private void enrichWithAllocineId(Film film) {
-		String allocineUrl = String.format("%s%s?title=%s&titleO=%s",
-				environment.getRequiredProperty(ALLOCINE_SERVICE_URL),
-				environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE),
-				film.getTitre(), film.getTitreO());
-
-		ResponseEntity<List<FicheFilmDto>> response = restTemplate.exchange(
-				allocineUrl, HttpMethod.GET, null, new ParameterizedTypeReference<>() {
-                });
-
-		if(response.getBody() != null){
-			logger.info("response.getBody()="+response.getBody().toString());
-		}else{
-			logger.info("response.getBody() is null");
+		if (film == null) {
+			return;
 		}
 
-		if (response.getBody() != null && !response.getBody().isEmpty() && response.getBody().getFirst() != null && response.getBody().getFirst().getId() != 0) {
-			film.setAllocineFicheFilmId(response.getBody().getFirst().getId());
+		UriComponentsBuilder builder = UriComponentsBuilder
+				.fromUriString(environment.getRequiredProperty(ALLOCINE_SERVICE_URL))
+				.path(environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE));
+
+		if (StringUtils.isNotBlank(film.getTitre())) {
+			builder.queryParam("title", film.getTitre().trim());
+		}
+		if (StringUtils.isNotBlank(film.getTitreO())) {
+			builder.queryParam("titleO", film.getTitreO().trim());
+		}
+
+		URI uri = builder.build().encode().toUri();
+		if (uri.getRawQuery() == null) {
+			logger.debug("Aucun titre renseigné pour le film tmdbId={}, enrichissement Allociné ignoré", film.getTmdbId());
+			return;
+		}
+
+		try {
+			ResponseEntity<List<FicheFilmDto>> response = restTemplate.exchange(
+					uri,
+					HttpMethod.GET,
+					HttpEntity.EMPTY,
+					new ParameterizedTypeReference<>() {}
+			);
+
+			List<FicheFilmDto> body = response.getBody();
+			if (CollectionUtils.isEmpty(body)) {
+				logger.info("response.getBody() is null or empty");
+				return;
+			}
+
+			logger.info("response.getBody()={}", body);
+			FicheFilmDto first = body.getFirst();
+			if (first != null && first.getId() != null && first.getId() != 0L) {
+				film.setAllocineFicheFilmId(first.getId());
+			}
+		} catch (RestClientResponseException ex) {
+			logger.warn(
+					"Échec HTTP lors de l'enrichissement Allociné pour film tmdbId={} (status={}): {}",
+					film.getTmdbId(),
+					ex.getStatusCode().value(),
+					ex.getResponseBodyAsString()
+			);
+		} catch (RestClientException ex) {
+			logger.warn(
+					"Erreur réseau/timeout lors de l'enrichissement Allociné pour film tmdbId={}",
+					film.getTmdbId(),
+					ex
+			);
 		}
 	}
 
@@ -356,12 +373,11 @@ public class FilmService {
 		logger.debug("no genres find");
 		List<Genre> e = this.genreDao.findAll();
 		logger.debug("genres size: " + e.size());
-		if(CollectionUtils.isNotEmpty(e)) {
+		if (CollectionUtils.isNotEmpty(e)) {
 			e.forEach(it -> mapGenres.putIfAbsent(it.getId(), it));
 		}
 		return e;
 	}
-
 
 	@Transactional()
 	public void cleanAllFilms() {
@@ -369,111 +385,73 @@ public class FilmService {
 		personneService.cleanAllPersonnes();
 	}
 
-
 	public byte[] exportFilmList(String origine) throws IOException {
 		List<Film> list = new ArrayList<>();
 		FilmOrigine filmOrigine = FilmOrigine.valueOf(origine);
-		//Page<Film> films;
-		if(filmOrigine == FilmOrigine.TOUS) {
-			Page<Film> films = paginatedSearch("",1, null, "");
+		if (filmOrigine == FilmOrigine.TOUS) {
+			Page<Film> films = paginatedSearch("", 1, null, "");
 			list.addAll(films.getContent());
-			while(films.hasNext()) {
+			while (films.hasNext()) {
 				Pageable p = films.nextPageable();
-				films = paginatedSearch("",p.getPageNumber()+1, null, "");
+				films = paginatedSearch("", p.getPageNumber() + 1, null, "");
 				list.addAll(films.getContent());
 			}
-		}else {
-			Page<Film> films = paginatedSearch("origine:eq:"+filmOrigine+":AND",1, null, "");
+		} else {
+			Page<Film> films = paginatedSearch("origine:eq:" + filmOrigine + ":AND", 1, null, "");
 			list.addAll(films.getContent());
-			while(films.hasNext()) {
+			while (films.hasNext()) {
 				Pageable p = films.nextPageable();
-				films = paginatedSearch("origine:eq:"+filmOrigine+":AND",p.getPageNumber()+1, null, "");
+				films = paginatedSearch("origine:eq:" + filmOrigine + ":AND", p.getPageNumber() + 1, null, "");
 				list.addAll(films.getContent());
 			}
 		}
 		return this.excelFilmHandler.createByteContentFromFilmList(list);
 	}
+
 	public byte[] exportFilmSearch(String query) throws IOException {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setContentLanguage(Locale.FRANCE);
 		headers.setCacheControl("must-revalidate, post-check=0, pre-check=0");
-        List<Film> list = search(query, 1, 100, "");
-        if (list == null) {
-            return null;
-        }
-        return this.excelFilmHandler.createByteContentFromFilmList(list);
-    }
-	@Transactional(readOnly = true)
-	public List<Film> search(String query,Integer offset,Integer limit,String sort){
-		int limitToSet;
-		int offsetToSet;
-		String sortToSet;
-		if(limit == null) {
-			limitToSet = 50;
-		}else {
-			limitToSet = limit;
+		List<Film> list = search(query, 1, 100, "");
+		if (list == null) {
+			return null;
 		}
-		if(offset == null) {
-			offsetToSet = 1;
-		}else {
-			offsetToSet = offset;
-		}
-		if(StringUtils.isEmpty(sort)) {
-			sortToSet = "-dateInsertion";
-		}else {
-			sortToSet = sort;
-		}
-		return filmDao.findAll(builder.with(query).build(), 
-				PageRequestBuilder.getPageRequest(limitToSet,offsetToSet, sortToSet)).getContent();
-	}
-	private PageRequest buildDefaultPageRequest(Integer offset,
-			Integer limit,
-			String sort) {
-		int limitToSet;
-		int offsetToSet;
-		String sortToSet;
-		if(limit == null) {
-			limitToSet = 50;
-		}else {
-			limitToSet = limit;
-		}
-		if(offset == null) {
-			offsetToSet = 1;
-		}else {
-			offsetToSet = offset;
-		}
-		if(StringUtils.isEmpty(sort)) {
-			sortToSet = "-dateInsertion";
-		}else {
-			sortToSet = sort;
-		}
-		return PageRequestBuilder.getPageRequest(limitToSet,offsetToSet, sortToSet);
+		return this.excelFilmHandler.createByteContentFromFilmList(list);
 	}
 
-	public Page<FilmDto> paginatedDtoSearch(String query,
-			Integer offset,
-			Integer limit,
-			String sort){
+	@Transactional(readOnly = true)
+	public List<Film> search(String query, Integer offset, Integer limit, String sort) {
+		int limitToSet = (limit == null) ? 50 : limit;
+		int offsetToSet = (offset == null) ? 1 : offset;
+		String sortToSet = StringUtils.isEmpty(sort) ? "-dateInsertion" : sort;
+		return filmDao.findAll(builder.with(query).build(),
+				PageRequestBuilder.getPageRequest(limitToSet, offsetToSet, sortToSet)).getContent();
+	}
+
+	private PageRequest buildDefaultPageRequest(Integer offset, Integer limit, String sort) {
+		int limitToSet = (limit == null) ? 50 : limit;
+		int offsetToSet = (offset == null) ? 1 : offset;
+		String sortToSet = StringUtils.isEmpty(sort) ? "-dateInsertion" : sort;
+		return PageRequestBuilder.getPageRequest(limitToSet, offsetToSet, sortToSet);
+	}
+
+	public Page<FilmDto> paginatedDtoSearch(String query, Integer offset, Integer limit, String sort) {
 		logger.info("paginatedDtoSearch query {}", query);
 		var page = buildDefaultPageRequest(offset, limit, sort);
 		logger.info(page.toString());
-		if(StringUtils.isEmpty(query)) {
+		if (StringUtils.isEmpty(query)) {
 			return filmDao.findAll(page).map(FilmDto::of);
 		}
-        return filmDao.findAll(builder.with(query).build(), page).map(FilmDto::of);
+		return filmDao.findAll(builder.with(query).build(), page).map(FilmDto::of);
 	}
 
-	public Page<Film> paginatedSearch(String query,
-											Integer offset,
-											Integer limit,
-											String sort){
+	public Page<Film> paginatedSearch(String query, Integer offset, Integer limit, String sort) {
 		var page = buildDefaultPageRequest(offset, limit, sort);
-		if(StringUtils.isEmpty(query)) {
+		if (StringUtils.isEmpty(query)) {
 			return filmDao.findAll(page);
 		}
 		return filmDao.findAll(builder.with(query).build(), page);
 	}
-
 
 	@Transactional()
 	public void removeFilm(Long id) {
@@ -485,9 +463,11 @@ public class FilmService {
 		return filmDao.findAllTmdbFilms(tmdbIds);
 	}
 
-
-	public Dvd buildDvd(final Integer annee, final Integer zone, final String edition, final LocalDate ripDate,
-			final DvdFormat dvdFormat) {
+	public Dvd buildDvd(final Integer annee,
+						final Integer zone,
+						final String edition,
+						final LocalDate ripDate,
+						final DvdFormat dvdFormat) {
 		Dvd dvd = new Dvd();
 		if (annee != null) {
 			dvd.setAnnee(annee);
@@ -516,47 +496,86 @@ public class FilmService {
 	}
 
 	public Boolean checkIfTmdbFilmExists(final Long tmdbId) {
-		return filmDao.checkIfTmdbFilmExists(tmdbId).equals(1)?Boolean.TRUE:Boolean.FALSE;
+		return filmDao.checkIfTmdbFilmExists(tmdbId).equals(1) ? Boolean.TRUE : Boolean.FALSE;
 	}
 
-	public Set<CritiquePresseDto> findAllCritiquePresseByAllocineFilmById(Integer id){
-		ResponseEntity<FicheFilmDto> ficheFilmDtoResponse = restTemplate.exchange(
-				environment.getRequiredProperty(ALLOCINE_SERVICE_URL)
-						+ environment.getRequiredProperty(ALLOCINE_SERVICE_BY_ID) + "?id=" + id,
-				HttpMethod.GET, null, new ParameterizedTypeReference<>() {
-                });
-		if(ficheFilmDtoResponse.getBody() != null) {
-			return ficheFilmDtoResponse.getBody().getCritiquePresse();
+	public Set<CritiquePresseDto> findAllCritiquePresseByAllocineFilmById(Long id) {
+		if (id == null) {
+			return Collections.emptySet();
 		}
-		return Collections.emptySet();
+
+		try {
+			URI uri = UriComponentsBuilder
+					.fromUriString(environment.getRequiredProperty(ALLOCINE_SERVICE_URL))
+					.path(environment.getRequiredProperty(ALLOCINE_SERVICE_BY_ID))
+					.queryParam("id", id)
+					.build()
+					.encode()
+					.toUri();
+
+			ResponseEntity<FicheFilmDto> ficheFilmDtoResponse = restTemplate.exchange(
+					uri,
+					HttpMethod.GET,
+					HttpEntity.EMPTY,
+					FicheFilmDto.class
+			);
+
+			FicheFilmDto body = ficheFilmDtoResponse.getBody();
+			if (body != null && body.getCritiquePresse() != null) {
+				return body.getCritiquePresse();
+			}
+			return Collections.emptySet();
+		} catch (RestClientResponseException ex) {
+			logger.warn(
+					"Échec HTTP lors de la récupération des critiques Allociné pour allocineId={} (status={}): {}",
+					id,
+					ex.getStatusCode().value(),
+					ex.getResponseBodyAsString()
+			);
+			return Collections.emptySet();
+		} catch (RestClientException ex) {
+			logger.warn(
+					"Erreur réseau/timeout lors de l'appel à allocine-service pour allocineId={}",
+					id,
+					ex
+			);
+			return Collections.emptySet();
+		}
 	}
 
-	public List<FicheFilmDto> findAllCritiquePresseByAllocineFilmByTitle(String title){
+	public List<FicheFilmDto> findAllCritiquePresseByAllocineFilmByTitle(String title) {
+		URI uri = UriComponentsBuilder
+				.fromUriString(environment.getRequiredProperty(ALLOCINE_SERVICE_URL))
+				.path(environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE))
+				.queryParam("title", title)
+				.queryParam("titleO", title)
+				.build()
+				.encode()
+				.toUri();
+
 		ResponseEntity<List<FicheFilmDto>> ficheFilmDtoResponse = restTemplate.exchange(
-				environment.getRequiredProperty(ALLOCINE_SERVICE_URL)
-						+ environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE) + "?title=" + title+"&titleO="+title,
-				HttpMethod.GET, null, new ParameterizedTypeReference<>() {
-                });
-		if(ficheFilmDtoResponse.getBody() != null) {
+				uri,
+				HttpMethod.GET,
+				HttpEntity.EMPTY,
+				new ParameterizedTypeReference<>() {}
+		);
+		if (ficheFilmDtoResponse.getBody() != null) {
 			return ficheFilmDtoResponse.getBody();
 		}
 		return Collections.emptyList();
 	}
 
-	public List<Film> findTmdbFilmByTitre(String titre,Integer page) {
-		// 1. Build the URL dynamically
+	public List<Film> findTmdbFilmByTitre(String titre, Integer page) {
 		String baseUrl = environment.getRequiredProperty(TMDB_SERVICE_URL);
 		String endpoint = (page == null)
 				? environment.getRequiredProperty(TMDB_SERVICE_BY_TITLE) + "?title=" + titre
 				: environment.getRequiredProperty(TMDB_SERVICE_BY_TITLE_BY_PAGE) + "?title=" + titre + "&page=" + page;
 
-		// 2. Execute the request
 		ResponseEntity<TmdbResponse> response = restTemplate.exchange(
 				baseUrl + endpoint,
 				HttpMethod.GET,
-				null, // This is where the Token Interceptor would help!
-                new ParameterizedTypeReference<>() {
-                }
+				null,
+				new ParameterizedTypeReference<>() {}
 		);
 
 		TmdbResponse body = response.getBody();
@@ -564,50 +583,107 @@ public class FilmService {
 			return Collections.emptyList();
 		}
 
-		// 3. Batch check existing films to minimize DB hits
 		Set<Long> tmdbIds = body.results().stream()
 				.map(Results::id)
 				.collect(Collectors.toSet());
 		Set<Long> alreadyInDvdtheque = findAllTmdbFilms(tmdbIds);
 
-		// 4. Transform and filter
 		return body.results().stream()
 				.map(res -> transformTmdbFilmToDvdThequeFilm(null, res, alreadyInDvdtheque, false))
 				.filter(Objects::nonNull)
 				.toList();
 	}
-	public Film processRetrieveCritiquePresse(Long id, BiConsumer<Film,Set<CritiquePresseDto>> consumer, Film updatedFilm) {
+
+	public Film processRetrieveCritiquePresse(
+			Long id,
+			BiConsumer<Film, Set<CritiquePresseDto>> consumer,
+			Film updatedFilm) {
 		Film film = filmSaveService.findFilm(id);
-		if(film != null) {
-			if(film.getAllocineFicheFilmId() != null) {
-				ResponseEntity<FicheFilmDto> ficheFilmDtoResponse = restTemplate.exchange(
-						environment.getRequiredProperty(ALLOCINE_SERVICE_URL)
-								+ environment.getRequiredProperty(ALLOCINE_SERVICE_BY_ID) + "?id=" + film.getAllocineFicheFilmId(),
-						HttpMethod.GET, null, new ParameterizedTypeReference<>() {
-                        });
-				if(ficheFilmDtoResponse.getBody() != null) {
-					Set<CritiquePresseDto> cpDtoSet = ficheFilmDtoResponse.getBody().getCritiquePresse();
-					consumer.accept(film,cpDtoSet);
-				}
-			}else {
-				ResponseEntity<List<FicheFilmDto>> ficheFilmDtoResponse = restTemplate.exchange(
-						environment.getRequiredProperty(ALLOCINE_SERVICE_URL)
-								+ environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE) + "?title=" + film.getTitre()+"&titleO="+ film.getTitreO(),
-						HttpMethod.GET, null, new ParameterizedTypeReference<>() {
-                        });
-				if(ficheFilmDtoResponse.getBody() != null && CollectionUtils.isNotEmpty(ficheFilmDtoResponse.getBody()) && ficheFilmDtoResponse.getBody().getFirst() != null) {
-					Set<CritiquePresseDto> cpDtoSet = ficheFilmDtoResponse.getBody().getFirst().getCritiquePresse();
-					consumer.accept(film,cpDtoSet);
-				}
-			}
+		if (film == null) {
+			return updatedFilm != null ? updatedFilm : null;
 		}
-		if(updatedFilm == null) {
-			return film;
+
+		String baseUrl = environment.getRequiredProperty(ALLOCINE_SERVICE_URL);
+		Set<CritiquePresseDto> critiques = fetchCritiquesFromAllocine(film, baseUrl);
+
+		if (!critiques.isEmpty() && consumer != null) {
+			consumer.accept(film, critiques);
 		}
-		return updatedFilm;
+
+		return updatedFilm != null ? updatedFilm : film;
 	}
 
-	public Film replaceFilm(Film film,Long tmdbId) {
+	private Set<CritiquePresseDto> fetchCritiquesFromAllocine(Film film, String baseUrl) {
+		try {
+			if (film.getAllocineFicheFilmId() != null) {
+				String byIdPath = environment.getRequiredProperty(ALLOCINE_SERVICE_BY_ID);
+				URI uri = UriComponentsBuilder.fromUriString(baseUrl)
+						.path(byIdPath)
+						.queryParam("id", film.getAllocineFicheFilmId())
+						.build()
+						.encode()
+						.toUri();
+
+				ResponseEntity<FicheFilmDto> response = restTemplate.exchange(
+						uri,
+						HttpMethod.GET,
+						HttpEntity.EMPTY,
+						FicheFilmDto.class
+				);
+				FicheFilmDto body = response.getBody();
+				return body != null && body.getCritiquePresse() != null
+						? body.getCritiquePresse()
+						: Set.of();
+			}
+
+			String byTitlePath = environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE);
+			UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(baseUrl)
+					.path(byTitlePath);
+
+			if (StringUtils.isNotBlank(film.getTitre())) {
+				builder.queryParam("title", film.getTitre().trim());
+			}
+			if (StringUtils.isNotBlank(film.getTitreO())) {
+				builder.queryParam("titleO", film.getTitreO().trim());
+			}
+
+			URI uri = builder.build().encode().toUri();
+			if (uri.getRawQuery() == null) {
+				logger.debug("Aucun titre renseigné pour le film id={}, appel Allociné ignoré", film.getId());
+				return Set.of();
+			}
+
+			ResponseEntity<List<FicheFilmDto>> response = restTemplate.exchange(
+					uri,
+					HttpMethod.GET,
+					HttpEntity.EMPTY,
+					new ParameterizedTypeReference<>() {}
+			);
+			List<FicheFilmDto> body = response.getBody();
+			if (CollectionUtils.isEmpty(body) || body.getFirst() == null || body.getFirst().getCritiquePresse() == null) {
+				return Set.of();
+			}
+			return body.getFirst().getCritiquePresse();
+
+		} catch (RestClientResponseException ex) {
+			logger.warn(
+					"Échec HTTP lors de la récupération des critiques Allociné pour filmId={} (status={}): {}",
+					film.getId(),
+					ex.getStatusCode().value(),
+					ex.getResponseBodyAsString()
+			);
+			return Set.of();
+		} catch (RestClientException ex) {
+			logger.warn(
+					"Erreur réseau/timeout lors de l'appel à allocine-service pour filmId={}",
+					film.getId(),
+					ex
+			);
+			return Set.of();
+		}
+	}
+
+	public Film replaceFilm(Film film, Long tmdbId) {
 		Results results = restTemplate.getForObject(
 				environment.getRequiredProperty(TMDB_SERVICE_URL)
 						+ environment.getRequiredProperty(TMDB_SERVICE_RESULTS) + "?tmdbId=" + tmdbId,
@@ -621,15 +697,15 @@ public class FilmService {
 		return toUpdateFilm;
 	}
 
-	public Film updateFilm(Film film,Long id){
+	public Film updateFilm(Film film, Long id) {
 		logger.info("Updating film with id {}: {}", id, film.getDateSortieDvd());
 		Film mergedFilm = filmSaveService.updateFilm(film);
-        return processRetrieveCritiquePresse(id, (f, set) -> addCritiquePresseToFilm(set, mergedFilm),mergedFilm);
+		return processRetrieveCritiquePresse(id, (f, set) -> addCritiquePresseToFilm(set, mergedFilm), mergedFilm);
 	}
 
-	public void addCritiquePresseToFilm(Set<CritiquePresseDto> cpDtoSet,Film film) {
-		if(CollectionUtils.isNotEmpty(cpDtoSet)) {
-			for(CritiquePresseDto cto : cpDtoSet) {
+	public void addCritiquePresseToFilm(Set<CritiquePresseDto> cpDtoSet, Film film) {
+		if (CollectionUtils.isNotEmpty(cpDtoSet)) {
+			for (CritiquePresseDto cto : cpDtoSet) {
 				CritiquePresse cp = new CritiquePresse();
 				cp.setAuthor(cto.getAuthor());
 				cp.setBody(cto.getBody());
@@ -641,21 +717,23 @@ public class FilmService {
 		}
 	}
 
-	public Film retrieveFilmImage(Long id){
+	public Film retrieveFilmImage(Long id) {
 		Film film = filmSaveService.findFilm(id);
 
 		Results results = restTemplate.getForObject(
-				environment.getRequiredProperty(TMDB_SERVICE_URL) + environment.getRequiredProperty(TMDB_SERVICE_RESULTS) + "?tmdbId=" + film.getTmdbId(), Results.class);
-        if (results != null) {
-            film.setPosterPath(
-                    environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL) + results.poster_path());
-        }
-        return filmSaveService.updateFilm(film);
+				environment.getRequiredProperty(TMDB_SERVICE_URL)
+						+ environment.getRequiredProperty(TMDB_SERVICE_RESULTS) + "?tmdbId=" + film.getTmdbId(),
+				Results.class);
+		if (results != null) {
+			film.setPosterPath(
+					environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL) + results.poster_path());
+		}
+		return filmSaveService.updateFilm(film);
 	}
 
-	public void retrieveAllFilmImages(){
+	public void retrieveAllFilmImages() {
 		Page<Film> films = paginatedSearch("", null, null, "");
-		for(int i = 0 ; i<films.getContent().size();i++) {
+		for (int i = 0; i < films.getContent().size(); i++) {
 			Film film = films.getContent().get(i);
 			Boolean posterExists = restTemplate.getForObject(
 					environment.getRequiredProperty(TMDB_SERVICE_URL) + "?posterPath=" + film.getPosterPath(),
@@ -664,31 +742,30 @@ public class FilmService {
 				Results results = restTemplate.getForObject(
 						environment.getRequiredProperty(TMDB_SERVICE_URL) + "?tmdbId=" + film.getTmdbId(),
 						Results.class);
-                if (results != null) {
-                    film.setPosterPath(environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL)
-                            + results.poster_path());
-                }
-            }
+				if (results != null) {
+					film.setPosterPath(environment.getRequiredProperty(TmdbServiceCommon.TMDB_POSTER_PATH_URL)
+							+ results.poster_path());
+				}
+			}
 			filmSaveService.updateFilm(film);
 		}
 	}
 
 	public FilmDto saveProcessedFilm(Film film) {
-		ResultsByTmdbId results = restTemplate.getForObject(environment.getRequiredProperty(TMDB_SERVICE_URL)
-				+ environment.getRequiredProperty(FilmController.TMDB_SERVICE_RESULTS) + "?tmdbId="
-				+ film.getTmdbId(), ResultsByTmdbId.class);
+		ResultsByTmdbId results = restTemplate.getForObject(
+				environment.getRequiredProperty(TMDB_SERVICE_URL)
+						+ environment.getRequiredProperty(FilmController.TMDB_SERVICE_RESULTS) + "?tmdbId="
+						+ film.getTmdbId(),
+				ResultsByTmdbId.class);
 		if (results != null) {
 			Results res = transformTmdbFilmToResults(results);
-			Film filmToSave = transformTmdbFilmToDvdThequeFilm(film,
-					res,
-                    new HashSet<>(),
-					true);
+			Film filmToSave = transformTmdbFilmToDvdThequeFilm(film, res, new HashSet<>(), true);
 			if (filmToSave != null) {
 				filmToSave.setId(null);
 				filmToSave.setOrigine(film.getOrigine());
-				if(film.getDateInsertion() != null) {
+				if (film.getDateInsertion() != null) {
 					filmToSave.setDateInsertion(film.getDateInsertion());
-				}else {
+				} else {
 					filmToSave.setDateInsertion(LocalDate.now());
 				}
 				filmToSave.setVu(film.isVu());
@@ -700,12 +777,11 @@ public class FilmService {
 				return FilmDto.of(filmToSave);
 			}
 		}
-		throw new FilmNotFoundException("Film with tmdbId "+film.getTmdbId()+" not found");
+		throw new FilmNotFoundException("Film with tmdbId " + film.getTmdbId() + " not found");
 	}
 
 	public void importFilmList(MultipartFile file) throws IOException {
 		MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-		// Transform MultipartFile en Resource
 		body.add("file", new ByteArrayResource(file.getBytes()) {
 			@Override
 			public String getFilename() {

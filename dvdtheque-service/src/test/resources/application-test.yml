@@ -1,4 +1,7 @@
 spring:
+  cloud:
+    config:
+      enabled: false
   liquibase:
     enabled: false
   datasource:

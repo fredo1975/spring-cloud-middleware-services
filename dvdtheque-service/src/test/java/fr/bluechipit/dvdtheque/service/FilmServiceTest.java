@@ -2,18 +2,19 @@ package fr.bluechipit.dvdtheque.service;
 
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.map.IMap;
+import fr.bluechipit.dvdtheque.allocine.model.FicheFilmDto;
 import fr.bluechipit.dvdtheque.dao.domain.Film;
 import fr.bluechipit.dvdtheque.dao.domain.Genre;
 import fr.bluechipit.dvdtheque.dao.repository.FilmDao;
 import fr.bluechipit.dvdtheque.dao.repository.GenreDao;
 import fr.bluechipit.dvdtheque.dao.specifications.filter.SpecificationsBuilder;
 import fr.bluechipit.dvdtheque.model.ExcelFilmHandler;
-import fr.bluechipit.dvdtheque.allocine.model.FicheFilmDto;
 import fr.bluechipit.dvdtheque.model.FilmDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.ParameterizedTypeReference;
@@ -21,12 +22,15 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestTemplate;
 import tmdb.model.Credits;
 import tmdb.model.Results;
 import tmdb.model.ResultsByTmdbId;
 
+import java.net.URI;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -35,11 +39,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 
+import static fr.bluechipit.dvdtheque.controller.FilmController.ALLOCINE_SERVICE_BY_TITLE;
+import static fr.bluechipit.dvdtheque.controller.FilmController.ALLOCINE_SERVICE_URL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class FilmServiceTest {
@@ -152,16 +157,21 @@ class FilmServiceTest {
         // Utilisez anyString() pour éviter les erreurs de concaténation de l'URL
         given(restTemplate.getForObject(anyString(), eq(ResultsByTmdbId.class))).willReturn(tmdbRes);
 
-        // 2. IMPORTANT : Mock pour les CREDITS (ce qui faisait planter votre test)
+        // 2. IMPORTANT : Mock pour les CREDITS
         Credits mockCredits = new Credits();
         mockCredits.setCast(Collections.emptyList());
         mockCredits.setCrew(Collections.emptyList());
         given(restTemplate.getForObject(anyString(), eq(Credits.class))).willReturn(mockCredits);
 
-        // 3. Mock pour l'enrichissement Allocine
-        given(restTemplate.exchange(anyString(), any(), any(), any(ParameterizedTypeReference.class)))
-                .willReturn(ResponseEntity.ok(List.of(new FicheFilmDto())));
-
+        ResponseEntity<List<FicheFilmDto>> allocineResponse = ResponseEntity.ok(List.of(new FicheFilmDto()));
+        when(environment.getRequiredProperty(ALLOCINE_SERVICE_URL)).thenReturn("http://allocine-service");
+        when(environment.getRequiredProperty(ALLOCINE_SERVICE_BY_TITLE)).thenReturn("/allocine/by-title");
+        when(restTemplate.exchange(
+                any(URI.class),
+                eq(HttpMethod.GET),
+                eq(HttpEntity.EMPTY),
+                ArgumentMatchers.<ParameterizedTypeReference<List<FicheFilmDto>>>any()
+        )).thenReturn(allocineResponse);
         // 4. Mock du save
         given(filmSaveService.saveNewFilm(any())).willAnswer(invocation -> invocation.getArgument(0));
 

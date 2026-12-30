@@ -81,7 +81,7 @@ class FilmSaveServiceTest {
         update.setDateInsertion(LocalDate.of(2020, 1, 1));
         update.setDateSortieDvd(LocalDate.of(2021, 2, 2));
         update.setVu(false);
-        update.setAllocineFicheFilmId(555);
+        update.setAllocineFicheFilmId(555L);
         given(filmDao.save(existing)).willReturn(existing);
 
         Film result = filmSaveService.updateFilm(update);

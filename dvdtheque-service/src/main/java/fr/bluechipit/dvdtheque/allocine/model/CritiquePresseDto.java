@@ -3,7 +3,7 @@ package fr.bluechipit.dvdtheque.allocine.model;
 import java.util.Objects;
 
 public class CritiquePresseDto {
-    private int id;
+    private Long id;
     private String newsSource;
     private Double rating;
     private String body;
@@ -13,11 +13,11 @@ public class CritiquePresseDto {
         super();
     }
 
-    public int getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(int id) {
+    public void setId(Long id) {
         this.id = id;
     }
 
@@ -33,24 +33,12 @@ public class CritiquePresseDto {
         return rating;
     }
 
-    public void setRating(Double rating) {
-        this.rating = rating;
-    }
-
     public String getBody() {
         return body;
     }
 
-    public void setBody(String body) {
-        this.body = body;
-    }
-
     public String getAuthor() {
         return author;
-    }
-
-    public void setAuthor(String author) {
-        this.author = author;
     }
 
     @Override
@@ -60,14 +48,14 @@ public class CritiquePresseDto {
 
     @Override
     public boolean equals(Object obj) {
-        if (this == obj)
+        if (this == obj) {
             return true;
-        if (obj == null)
+        }
+        if (obj == null || getClass() != obj.getClass()) {
             return false;
-        if (getClass() != obj.getClass())
-            return false;
+        }
         CritiquePresseDto other = (CritiquePresseDto) obj;
-        return id == other.id;
+        return Objects.equals(id, other.id);
     }
 
     @Override
@@ -75,5 +63,4 @@ public class CritiquePresseDto {
         return "CritiquePresseDto [id=" + id + ", newsSource=" + newsSource + ", rating=" + rating + ", body=" + body
                 + ", author=" + author + "]";
     }
-
 }

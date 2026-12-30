@@ -109,9 +109,9 @@ public class FilmController {
 
 	@RolesAllowed("user")
 	@GetMapping("/films/allocine/byId")
-	ResponseEntity<Set<CritiquePresseDto>> findAllCritiquePresseByAllocineFilmById(@RequestParam(name = "id") Integer id){
+	ResponseEntity<Set<CritiquePresseDto>> findAllCritiquePresseByAllocineFilmById(@RequestParam(name = "id") Long id) {
 		Set<CritiquePresseDto> res = filmService.findAllCritiquePresseByAllocineFilmById(id);
-		if(CollectionUtils.isNotEmpty(res)){
+		if (CollectionUtils.isNotEmpty(res)) {
 			return ResponseEntity.ok(res);
 		}
 		return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
