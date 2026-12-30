@@ -34,7 +34,7 @@ public class DvdthequeWebSocketConfiguration implements WebSocketMessageBrokerCo
 	@Override
 	public void configureMessageBroker(MessageBrokerRegistry config) {
 		config.enableStompBrokerRelay("/queue/", "/topic/").setRelayHost(stompRelayHost)
-				.setRelayPort(Integer.valueOf(stompRelayPort).intValue()).setClientLogin(activemqUser)
+				.setRelayPort(Integer.parseInt(stompRelayPort)).setClientLogin(activemqUser)
 				.setClientPasscode(activemqPasswd);
 		config.setApplicationDestinationPrefixes("/app");
 		config.setPreservePublishOrder(true);

@@ -133,6 +133,8 @@ services:
     container_name: dvdtheque-service
     environment:
       - TZ=Europe/Paris
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CLOUD_CONFIG_LABEL=develop
     depends_on:
       postgres:
         condition: service_healthy
@@ -152,6 +154,8 @@ services:
     container_name: dvdtheque-tmdb-service
     environment:
       - TZ=Europe/Paris
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CLOUD_CONFIG_LABEL=develop
     depends_on:
       discovery-service:
         condition: service_healthy
@@ -169,6 +173,8 @@ services:
     container_name: dvdtheque-allocine-service
     environment:
       - TZ=Europe/Paris
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CLOUD_CONFIG_LABEL=develop
     depends_on:
       postgres:
         condition: service_healthy
@@ -188,6 +194,8 @@ services:
     container_name: dvdtheque-batch-service
     environment:
       - TZ=Europe/Paris
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CLOUD_CONFIG_LABEL=develop
     depends_on:
       postgres:
         condition: service_healthy
@@ -252,4 +260,4 @@ volumes:
 
 networks:
   frontend-network:
-    external: true
+    external: false

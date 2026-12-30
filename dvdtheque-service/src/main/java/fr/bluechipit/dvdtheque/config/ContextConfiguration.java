@@ -9,6 +9,7 @@ import org.springframework.web.client.RestTemplate;
 
 @Configuration
 public class ContextConfiguration {
+
 	@Bean
     public RestTemplate restTemplate() {
 		RestTemplate rest = new RestTemplate();
@@ -18,12 +19,11 @@ public class ContextConfiguration {
 				return execution.execute(request, body);
 			}
 
-			if (!(authentication.getCredentials() instanceof AbstractOAuth2Token)) {
+			if (!(authentication.getCredentials() instanceof AbstractOAuth2Token token)) {
 				return execution.execute(request, body);
 			}
 
-			AbstractOAuth2Token token = (AbstractOAuth2Token) authentication.getCredentials();
-		    request.getHeaders().setBearerAuth(token.getTokenValue());
+            request.getHeaders().setBearerAuth(token.getTokenValue());
 		    return execution.execute(request, body);
 		});
 		//rest.setRequestFactory(requestFactory());
