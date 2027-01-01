@@ -18,7 +18,7 @@ class CritiquePresseRecTest {
     @DisplayName("fromEntity maps every field")
     void fromEntity_MapsAllFields() {
         CritiquePresse critique = new CritiquePresse();
-        critique.setId(7);
+        critique.setId(7L);
         critique.setNewsSource("Télérama");
         critique.setAuthor("Marie Martin");
         critique.setBody("Un chef-d'oeuvre");

@@ -34,7 +34,7 @@ public class AllocineServiceIntegrationTest {
 	private AllocineService allocineService;
 
 	private FicheFilm saveFilm() {
-		FicheFilm ficheFilm = new FicheFilm("title",1555,"url",1);
+		FicheFilm ficheFilm = new FicheFilm("title",1555L,"url",1);
 		CritiquePresse cp = new CritiquePresse();
 		cp.setAuthor("author1");
 		cp.setBody("body1");
@@ -77,7 +77,7 @@ public class AllocineServiceIntegrationTest {
 
 		allocineService.extractFicheFilm("scarface");
 		TestTransaction.flagForCommit();
-		Optional<FicheFilm> ficheFilmCacheRetrievd = allocineService.findInCacheByFicheFilmId(900);
+		Optional<FicheFilm> ficheFilmCacheRetrievd = allocineService.findInCacheByFicheFilmId(900L);
 		assertEquals(ficheFilmCacheRetrievd.get().getTitle(),"scarface");
 	}
 
@@ -107,7 +107,7 @@ public class AllocineServiceIntegrationTest {
 
 	@Test
 	public void retrieveFicheFilmByTitle_AndById_ShouldPopulateCacheThenServeFromIt() {
-		FicheFilm ficheFilm = new FicheFilm("hermetic-cache-film", 99901, "url-cache", 1);
+		FicheFilm ficheFilm = new FicheFilm("hermetic-cache-film", 99901L, "url-cache", 1);
 		CritiquePresse cp = new CritiquePresse();
 		cp.setAuthor("cache-author");
 		cp.setBody("cache-body");

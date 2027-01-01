@@ -23,10 +23,10 @@ public class FicheFilm implements Serializable{
 
 	@Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private int id;
+    private Long id;
 
 	@Column(name="allocine_film_id")
-	private int allocineFilmId;
+	private Long allocineFilmId;
 
 	@Column(name="url")
 	private String url;
@@ -50,7 +50,7 @@ public class FicheFilm implements Serializable{
 	public FicheFilm() {
 		super();
 	}
-	public FicheFilm(String title,int allocineFilmId, String url,int pageNumber) {
+	public FicheFilm(String title,Long allocineFilmId, String url,int pageNumber) {
 		super();
 		this.title = title;
 		this.allocineFilmId = allocineFilmId;
@@ -59,16 +59,16 @@ public class FicheFilm implements Serializable{
 		this.creationDate = LocalDateTime.now();
 	}
 	
-	public int getId() {
+	public Long getId() {
 		return id;
 	}
-	public void setId(int id) {
+	public void setId(Long id) {
 		this.id = id;
 	}
-	public int getAllocineFilmId() {
+	public Long getAllocineFilmId() {
 		return allocineFilmId;
 	}
-	public void setAllocineFilmId(int allocineFilmId) {
+	public void setAllocineFilmId(Long allocineFilmId) {
 		this.allocineFilmId = allocineFilmId;
 	}
 	public String getUrl() {

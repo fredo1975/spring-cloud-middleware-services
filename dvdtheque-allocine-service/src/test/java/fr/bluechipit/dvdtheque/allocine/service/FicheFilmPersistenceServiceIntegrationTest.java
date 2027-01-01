@@ -37,9 +37,9 @@ public class FicheFilmPersistenceServiceIntegrationTest {
     @Test
     @DisplayName("REQUIRES_NEW rolls back the entire failed batch without leaving partial rows")
     void saveBatchOrThrow_DuplicateInBatch_RollsBackIsolately() {
-        FicheFilm filmOk = newFicheFilm("Scarface", 27918);
-        FicheFilm duplicate1 = newFicheFilm("Inception", 123);
-        FicheFilm duplicate2 = newFicheFilm("Inception Bis", 123); // même allocine_film_id -> contrainte UNIQUE
+        FicheFilm filmOk = newFicheFilm("Scarface", 27918L);
+        FicheFilm duplicate1 = newFicheFilm("Inception", 123L);
+        FicheFilm duplicate2 = newFicheFilm("Inception Bis", 123L); // même allocine_film_id -> contrainte UNIQUE
 
         assertThatThrownBy(() ->
                 persistenceService.saveBatchOrThrow(List.of(filmOk, duplicate1, duplicate2)))
@@ -51,23 +51,23 @@ public class FicheFilmPersistenceServiceIntegrationTest {
     @Test
     @DisplayName("a failed REQUIRES_NEW call does not poison a subsequent REQUIRES_NEW call")
     void saveBatchOrThrow_FailedCallDoesNotAffectSubsequentCall() {
-        FicheFilm existing = newFicheFilm("Existing", 500);
+        FicheFilm existing = newFicheFilm("Existing", 500L);
         persistenceService.saveBatchOrThrow(List.of(existing));
 
-        FicheFilm colliding = newFicheFilm("Collision", 500);
+        FicheFilm colliding = newFicheFilm("Collision", 500L);
         assertThatThrownBy(() -> persistenceService.saveBatchOrThrow(List.of(colliding)))
                 .isInstanceOf(DataAccessException.class);
 
-        FicheFilm nextFilm = newFicheFilm("Interstellar", 114782);
+        FicheFilm nextFilm = newFicheFilm("Interstellar", 114782L);
         List<FicheFilm> savedNext = persistenceService.saveBatchOrThrow(List.of(nextFilm));
 
         assertThat(savedNext).hasSize(1);
         assertThat(ficheFilmRepository.findAll())
                 .extracting(FicheFilm::getAllocineFilmId)
-                .containsExactlyInAnyOrder(500, 114782);
+                .containsExactlyInAnyOrder(500L, 114782L);
     }
 
-    private FicheFilm newFicheFilm(String title, int allocineFilmId) {
+    private FicheFilm newFicheFilm(String title, Long allocineFilmId) {
         return new FicheFilm(
                 title,
                 allocineFilmId,

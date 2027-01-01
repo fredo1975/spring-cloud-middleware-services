@@ -10,10 +10,10 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 @Repository
-public interface FicheFilmRepository extends JpaRepository<FicheFilm, Integer>, JpaSpecificationExecutor<FicheFilm>{
+public interface FicheFilmRepository extends JpaRepository<FicheFilm, Long>, JpaSpecificationExecutor<FicheFilm>{
 	@Query("select f from FicheFilm f join fetch f.critiquePresse where upper(f.title) = upper(:title)")
 	List<FicheFilm> findByTitle(@Param("title") String title);
 	
 	@Query("select f from FicheFilm f where f.allocineFilmId = :ficheFilm")
-	FicheFilm findByFicheFilmId(@Param("ficheFilm") Integer ficheFilm);
+	FicheFilm findByFicheFilmId(@Param("ficheFilm") Long ficheFilm);
 }

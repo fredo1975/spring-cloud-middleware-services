@@ -23,7 +23,7 @@ public class CritiquePresse implements Serializable {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	private int id;
+	private Long id;
 
 	@Column(name = "news_source")
 	private String newsSource;
@@ -45,11 +45,11 @@ public class CritiquePresse implements Serializable {
 		super();
 	}
 
-	public int getId() {
+	public Long getId() {
 		return id;
 	}
 
-	public void setId(int id) {
+	public void setId(Long id) {
 		this.id = id;
 	}
 

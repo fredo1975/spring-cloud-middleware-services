@@ -80,7 +80,7 @@ public class AllocineScrapingParserTest {
     @Mock
     private SpecificationsBuilder<FicheFilm> builder;
     @Mock
-    private IMap<Integer, FicheFilm> mapFicheFilms;
+    private IMap<Long, FicheFilm> mapFicheFilms;
     @Mock
     private IMap<String, List<FicheFilm>> mapFicheFilmsByTitle;
 
@@ -188,7 +188,7 @@ public class AllocineScrapingParserTest {
     @DisplayName("extracts news sources, bodies, authors and ratings from the critique page")
     void fetchCritiques_ExtractsNewsSourcesBodiesRatingsAndAuthors() throws Exception {
         doReturn(critiqueDocument).when(allocineService).connect(anyString());
-        FicheFilm film = new FicheFilm("Scarface", 27918, SCARFACE_CRITIQUE_URL, 1);
+        FicheFilm film = new FicheFilm("Scarface", 27918L, SCARFACE_CRITIQUE_URL, 1);
 
         @SuppressWarnings("unchecked")
         Map<Integer, CritiquePresse> critiques = (Map<Integer, CritiquePresse>) invokeAllocine(
@@ -230,7 +230,7 @@ public class AllocineScrapingParserTest {
     @Test
     @DisplayName("recovers on the second attempt after a transient network failure")
     void retrieveCritiquePresseMap_RecoversAfterTransientIoException() throws Exception {
-        FicheFilm film = new FicheFilm("Scarface", 27918, SCARFACE_CRITIQUE_URL, 1);
+        FicheFilm film = new FicheFilm("Scarface", 27918L, SCARFACE_CRITIQUE_URL, 1);
         doThrow(new IOException("transient failure"))
                 .doReturn(critiqueDocument)
                 .when(allocineService).connect(anyString());
@@ -248,8 +248,8 @@ public class AllocineScrapingParserTest {
     @Test
     @DisplayName("a film already present in the cache is not processed again")
     void shouldProcessFicheFilm_FalseWhenCached() throws Exception {
-        FicheFilm film = new FicheFilm("Scarface", 27918, SCARFACE_CRITIQUE_URL, 1);
-        when(mapFicheFilms.get(27918)).thenReturn(film);
+        FicheFilm film = new FicheFilm("Scarface", 27918L, SCARFACE_CRITIQUE_URL, 1);
+        when(mapFicheFilms.get(27918L)).thenReturn(film);
 
         boolean process = (Boolean) invokeAllocine(
                 "shouldProcessFicheFilm", new Class<?>[]{FicheFilm.class}, film);
@@ -261,9 +261,9 @@ public class AllocineScrapingParserTest {
     @Test
     @DisplayName("a film already present in the database is not processed again")
     void shouldProcessFicheFilm_FalseWhenInDatabase() throws Exception {
-        FicheFilm film = new FicheFilm("Scarface", 27918, SCARFACE_CRITIQUE_URL, 1);
-        when(mapFicheFilms.get(27918)).thenReturn(null);
-        when(ficheFilmRepository.findByFicheFilmId(27918)).thenReturn(film);
+        FicheFilm film = new FicheFilm("Scarface", 27918L, SCARFACE_CRITIQUE_URL, 1);
+        when(mapFicheFilms.get(27918L)).thenReturn(null);
+        when(ficheFilmRepository.findByFicheFilmId(27918L)).thenReturn(film);
 
         boolean process = (Boolean) invokeAllocine(
                 "shouldProcessFicheFilm", new Class<?>[]{FicheFilm.class}, film);
@@ -274,9 +274,9 @@ public class AllocineScrapingParserTest {
     @Test
     @DisplayName("an unknown film is processed")
     void shouldProcessFicheFilm_TrueWhenNew() throws Exception {
-        FicheFilm film = new FicheFilm("Scarface", 27918, SCARFACE_CRITIQUE_URL, 1);
-        when(mapFicheFilms.get(27918)).thenReturn(null);
-        when(ficheFilmRepository.findByFicheFilmId(27918)).thenReturn(null);
+        FicheFilm film = new FicheFilm("Scarface", 27918L, SCARFACE_CRITIQUE_URL, 1);
+        when(mapFicheFilms.get(27918L)).thenReturn(null);
+        when(ficheFilmRepository.findByFicheFilmId(27918L)).thenReturn(null);
 
         boolean process = (Boolean) invokeAllocine(
                 "shouldProcessFicheFilm", new Class<?>[]{FicheFilm.class}, film);
@@ -409,10 +409,10 @@ public class AllocineScrapingParserTest {
         verify(ficheFilmPersistenceService, times(3)).saveBatchOrThrow(anyList());
 
         // Cache Hazelcast : seul 27918 est mis en cache, 123 est explicitement retiré et jamais mis en cache
-        verify(mapFicheFilms).put(eq(27918), any(FicheFilm.class));
-        verify(mapFicheFilms, never()).put(eq(123), any(FicheFilm.class));
-        verify(mapFicheFilms).remove(123);
-        verify(mapFicheFilms, never()).remove(27918);
+        verify(mapFicheFilms).put(eq(27918L), any(FicheFilm.class));
+        verify(mapFicheFilms, never()).put(eq(123L), any(FicheFilm.class));
+        verify(mapFicheFilms).remove(123L);
+        verify(mapFicheFilms, never()).remove(27918L);
     }
     // ==================== Helpers ====================
 

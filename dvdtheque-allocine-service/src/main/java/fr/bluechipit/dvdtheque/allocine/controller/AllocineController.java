@@ -55,7 +55,7 @@ public class AllocineController {
 
 	@RolesAllowed({"batch"})
 	@GetMapping("/byId")
-	public ResponseEntity<FicheFilmRec> getAllocineFicheFilmById(@RequestParam(name = "id") Integer id) {
+	public ResponseEntity<FicheFilmRec> getAllocineFicheFilmById(@RequestParam(name = "id") Long id) {
 		Optional<FicheFilm> ficheFilm = allocineService.retrieveFicheFilm(id);
         return ficheFilm.map(film -> ResponseEntity.ok(convertToDto(film))).orElseGet(() -> ResponseEntity.notFound().build());
     }

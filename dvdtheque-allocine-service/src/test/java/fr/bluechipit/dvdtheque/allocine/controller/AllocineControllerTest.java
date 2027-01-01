@@ -32,12 +32,9 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @ExtendWith(SpringExtension.class)
 @SpringBootTest(classes = {HazelcastConfiguration.class}, webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -52,7 +49,7 @@ public class AllocineControllerTest {
 	@MockitoBean
 	private AllocineService allocineService;
 
-	private FicheFilm ficheFilm(int id, String title) {
+	private FicheFilm ficheFilm(Long id, String title) {
 		var ficheFilm = new FicheFilm(title, id, "url-" + id, 1);
 		ficheFilm.setId(id);
 		return ficheFilm;
@@ -61,8 +58,8 @@ public class AllocineControllerTest {
 	@Test
 	@WithMockUser(roles = "batch")
 	public void getAllocineFicheFilmById() throws Exception {
-		Mockito.when(allocineService.retrieveFicheFilm(org.mockito.Mockito.anyInt()))
-				.thenReturn(Optional.of(ficheFilm(1, "title")));
+		Mockito.when(allocineService.retrieveFicheFilm(org.mockito.Mockito.anyLong()))
+				.thenReturn(Optional.of(ficheFilm(1L, "title")));
 		mockmvc.perform(MockMvcRequestBuilders.get("/dvdtheque-allocine-service/byId")
 				.param("id", String.valueOf(1))
 				.with(jwt().jwt(builder -> builder.subject("test")))
@@ -78,7 +75,7 @@ public class AllocineControllerTest {
 	@Test
 	@WithMockUser(roles = "batch")
 	public void getAllocineFicheFilmById_WhenNotFound_ShouldReturn404() throws Exception {
-		Mockito.when(allocineService.retrieveFicheFilm(org.mockito.Mockito.anyInt()))
+		Mockito.when(allocineService.retrieveFicheFilm(org.mockito.Mockito.anyLong()))
 				.thenReturn(Optional.empty());
 		mockmvc.perform(MockMvcRequestBuilders.get("/dvdtheque-allocine-service/byId")
 				.param("id", String.valueOf(999))
@@ -91,7 +88,7 @@ public class AllocineControllerTest {
 	@WithMockUser(roles = "batch")
 	public void getAllocineFicheFilmByTitle() throws Exception {
 		Mockito.when(allocineService.retrieveFicheFilmByTitle(anyString()))
-				.thenReturn(List.of(ficheFilm(1, "title")));
+				.thenReturn(List.of(ficheFilm(1L, "title")));
 		mockmvc.perform(MockMvcRequestBuilders.get("/dvdtheque-allocine-service/byTitle")
 				.param("title", "title")
 				.with(jwt().jwt(builder -> builder.subject("test")))
@@ -108,7 +105,7 @@ public class AllocineControllerTest {
 		Mockito.when(allocineService.retrieveFicheFilmByTitle(anyString()))
 				.thenReturn(List.of());
 		Mockito.when(allocineService.extractFicheFilm(anyString()))
-				.thenReturn(Optional.of(ficheFilm(7, "scarface")));
+				.thenReturn(Optional.of(ficheFilm(7L, "scarface")));
 
 		mockmvc.perform(MockMvcRequestBuilders.get("/dvdtheque-allocine-service/byTitle")
 				.param("title", "scarface")
@@ -125,7 +122,7 @@ public class AllocineControllerTest {
 	@WithMockUser(roles = "batch")
 	public void getAllocineFicheFilmByTitle_WhenOriginalTitleMatches_ShouldReturnIt() throws Exception {
 		Mockito.when(allocineService.retrieveFicheFilmByTitle("title")).thenReturn(List.of());
-		Mockito.when(allocineService.retrieveFicheFilmByTitle("original")).thenReturn(List.of(ficheFilm(3, "original")));
+		Mockito.when(allocineService.retrieveFicheFilmByTitle("original")).thenReturn(List.of(ficheFilm(3L, "original")));
 
 		mockmvc.perform(MockMvcRequestBuilders.get("/dvdtheque-allocine-service/byTitle")
 				.param("title", "title")
@@ -155,8 +152,8 @@ public class AllocineControllerTest {
 	@Test
 	@WithMockUser(roles = "user")
 	public void paginatedSearch() throws Exception {
-		var film = new FicheFilm("title",1,"url",1);
-		film.setId(1);
+		var film = new FicheFilm("title",1L,"url",1);
+		film.setId(1L);
 		var dto = FicheFilmRec.fromEntity(film);
 		var l = new ArrayList<FicheFilmRec>();
 		l.add(dto);

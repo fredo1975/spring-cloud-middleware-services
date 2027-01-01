@@ -54,7 +54,7 @@ public class AllocineServiceTest {
     private ExecutorService executorService;
 
     @Mock
-    private IMap<Integer, FicheFilm> mapFicheFilms;
+    private IMap<Long, FicheFilm> mapFicheFilms;
 
     @Mock
     private IMap<String, List<FicheFilm>> mapFicheFilmsByTitle;
@@ -160,7 +160,7 @@ public class AllocineServiceTest {
     @Test
     void retrieveFicheFilm_WithValidId_ShouldReturnFilm() {
         // Arrange
-        int filmId = 1;
+        Long filmId = 1L;
         FicheFilm ficheFilm = createFicheFilm(filmId, "Test Film");
         when(ficheFilmRepository.findById(filmId)).thenReturn(Optional.of(ficheFilm));
 
@@ -176,7 +176,7 @@ public class AllocineServiceTest {
     @Test
     void retrieveFicheFilm_WithInvalidId_ShouldReturnEmpty() {
         // Arrange
-        int filmId = 999;
+        Long filmId = 999L;
         when(ficheFilmRepository.findById(filmId)).thenReturn(Optional.empty());
 
         // Act
@@ -249,7 +249,7 @@ public class AllocineServiceTest {
     @Test
     void findByFicheFilmId_WithCachedId_ShouldReturnFromCache() {
         // Arrange
-        Integer filmId = 123;
+        Long filmId = 123L;
         FicheFilm cachedFilm = createFicheFilm(filmId, "Cached Film");
         when(mapFicheFilms.get(filmId)).thenReturn(cachedFilm);
 
@@ -260,13 +260,13 @@ public class AllocineServiceTest {
         assertThat(result).isPresent();
         assertThat(result.get().getAllocineFilmId()).isEqualTo(filmId);
         verify(mapFicheFilms).get(filmId);
-        verify(ficheFilmRepository, never()).findByFicheFilmId(anyInt());
+        verify(ficheFilmRepository, never()).findByFicheFilmId(anyLong());
     }
 
     @Test
     void findByFicheFilmId_WithUncachedId_ShouldQueryDatabase() {
         // Arrange
-        Integer filmId = 456;
+        Long filmId = 456L;
         FicheFilm dbFilm = createFicheFilm(filmId, "Database Film");
 
         when(mapFicheFilms.get(filmId)).thenReturn(null);
@@ -289,13 +289,13 @@ public class AllocineServiceTest {
 
         // Assert
         assertThat(result).isEmpty();
-        verify(ficheFilmRepository, never()).findByFicheFilmId(anyInt());
+        verify(ficheFilmRepository, never()).findByFicheFilmId(anyLong());
     }
 
     @Test
     void findByFicheFilmId_WithNonExistentId_ShouldReturnEmpty() {
         // Arrange
-        Integer filmId = 999;
+        Long filmId = 999L;
         when(mapFicheFilms.get(filmId)).thenReturn(null);
         when(ficheFilmRepository.findByFicheFilmId(filmId)).thenReturn(null);
 
@@ -312,7 +312,7 @@ public class AllocineServiceTest {
     @Test
     void saveFicheFilm_WithValidFilm_ShouldSaveSuccessfully() {
         // Arrange
-        FicheFilm ficheFilm = createFicheFilm(1, "Test Film");
+        FicheFilm ficheFilm = createFicheFilm(1L, "Test Film");
         when(ficheFilmRepository.save(ficheFilm)).thenReturn(ficheFilm);
 
         // Act
@@ -327,7 +327,7 @@ public class AllocineServiceTest {
     @Test
     void saveFicheFilm_WithException_ShouldReturnNull() {
         // Arrange
-        FicheFilm ficheFilm = createFicheFilm(1, "Test Film");
+        FicheFilm ficheFilm = createFicheFilm(1L, "Test Film");
         when(ficheFilmRepository.save(ficheFilm))
                 .thenThrow(new RuntimeException("Database error"));
 
@@ -388,7 +388,7 @@ public class AllocineServiceTest {
     @Test
     void findInCacheByFicheFilmId_WithCachedId_ShouldReturnFilm() {
         // Arrange
-        Integer filmId = 100;
+        Long filmId = 100L;
         FicheFilm cachedFilm = createFicheFilm(filmId, "Cached");
         when(mapFicheFilms.get(filmId)).thenReturn(cachedFilm);
 
@@ -433,15 +433,15 @@ public class AllocineServiceTest {
         assertThat(result.getContent()).extracting(FicheFilmRec::title)
                 .containsExactly("Film 1", "Film 2");
         assertThat(result.getContent()).extracting(FicheFilmRec::allocineFilmId)
-                .containsExactly(1, 2);
+                .containsExactly(1L, 2L);
     }
 
     @Test
     void retrieveFicheFilmByTitle_WithDuplicateEntities_ShouldDeduplicate() {
         // Arrange
         String title = "Inception";
-        FicheFilm first = createFicheFilm(7, title);
-        FicheFilm duplicate = createFicheFilm(7, title);
+        FicheFilm first = createFicheFilm(7L, title);
+        FicheFilm duplicate = createFicheFilm(7L, title);
         when(mapFicheFilmsByTitle.get("INCEPTION")).thenReturn(null);
         when(ficheFilmRepository.findByTitle(title)).thenReturn(List.of(first, duplicate));
 
@@ -533,15 +533,15 @@ public class AllocineServiceTest {
 
     private List<FicheFilm> createSampleFicheFilms(int count) {
         List<FicheFilm> films = new ArrayList<>();
-        for (int i = 1; i <= count; i++) {
+        for (long i = 1L; i <= count; i++) {
             films.add(createFicheFilm(i, "Film " + i));
         }
         return films;
     }
 
-    private FicheFilm createFicheFilm(int id, String title) {
+    private FicheFilm createFicheFilm(Long id, String title) {
         FicheFilm ficheFilm = new FicheFilm();
-        ficheFilm.setId((int) id);
+        ficheFilm.setId(id);
         ficheFilm.setAllocineFilmId(id);
         ficheFilm.setTitle(title);
         ficheFilm.setUrl("https://www.allocine.fr/film/fichefilm-" + id + "/critiques/presse/");
@@ -550,7 +550,7 @@ public class AllocineServiceTest {
         return ficheFilm;
     }
 
-    private FicheFilm createFicheFilmWithCritiques(int id, String title, int critiqueCount) {
+    private FicheFilm createFicheFilmWithCritiques(Long id, String title, int critiqueCount) {
         FicheFilm ficheFilm = createFicheFilm(id, title);
 
         for (int i = 0; i < critiqueCount; i++) {

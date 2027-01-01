@@ -66,7 +66,7 @@ class CritiquePressePersistenceIntegrationTest {
 
     @Test
     void shouldPersistCritiquesAndNormalizeNullOrBlankAuthor() {
-        FicheFilm film = new FicheFilm("Inception", 123456, "https://allocine.fr/film-123456", 1);
+        FicheFilm film = new FicheFilm("Inception", 123456L, "https://allocine.fr/film-123456", 1);
 
         CritiquePresse c1 = new CritiquePresse();
         c1.setNewsSource("Télérama");
@@ -102,7 +102,7 @@ class CritiquePressePersistenceIntegrationTest {
 
     @Test
     void shouldDeduplicateInSetWhenAuthorsAreNullBlankOrPlaceholders() {
-        FicheFilm film = new FicheFilm("Interstellar", 789012, "https://allocine.fr/film-789012", 1);
+        FicheFilm film = new FicheFilm("Interstellar", 789012L, "https://allocine.fr/film-789012", 1);
 
         CritiquePresse first = new CritiquePresse();
         first.setNewsSource("Le Monde");
@@ -137,7 +137,7 @@ class CritiquePressePersistenceIntegrationTest {
 
     @Test
     void shouldIsolateRequiresNewRollbackOnDuplicateCritiqueConstraint() {
-        FicheFilm validFilm = new FicheFilm("Impitoyable", 555001, "https://allocine.fr/film-555001", 1);
+        FicheFilm validFilm = new FicheFilm("Impitoyable", 555001L, "https://allocine.fr/film-555001", 1);
         ficheFilmPersistenceService.saveBatchOrThrow(List.of(validFilm));
 
         Integer validFilmId = jdbcTemplate.queryForObject(

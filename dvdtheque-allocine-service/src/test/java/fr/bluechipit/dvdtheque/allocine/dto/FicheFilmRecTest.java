@@ -17,7 +17,7 @@ class FicheFilmRecTest {
     @Test
     @DisplayName("fromEntity returns null for an unsaved entity (id == 0)")
     void fromEntity_UnsavedEntity_ReturnsNull() {
-        FicheFilm film = new FicheFilm("Inception", 123, "url", 1);
+        FicheFilm film = new FicheFilm("Inception", 123L, "url", 1);
 
         assertThat(FicheFilmRec.fromEntity(film)).isNull();
     }
@@ -25,8 +25,8 @@ class FicheFilmRecTest {
     @Test
     @DisplayName("fromEntity maps every field and the critiques")
     void fromEntity_MapsAllFieldsAndCritiques() {
-        FicheFilm film = new FicheFilm("Inception", 123, "https://www.allocine.fr/film/fichefilm-123/", 2);
-        film.setId(42);
+        FicheFilm film = new FicheFilm("Inception", 123L, "https://www.allocine.fr/film/fichefilm-123/", 2);
+        film.setId(42L);
         film.setCritiquePresse(new java.util.HashSet<>());
         fr.bluechipit.dvdtheque.allocine.domain.CritiquePresse critique =
                 new fr.bluechipit.dvdtheque.allocine.domain.CritiquePresse();

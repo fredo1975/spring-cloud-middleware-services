@@ -67,7 +67,7 @@ public class AllocineService {
 	@Value("${scraping.rate.limit.ms:1000}")
 	private long rateLimitMs;
 
-	private IMap<Integer, FicheFilm> mapFicheFilms;
+	private IMap<Long, FicheFilm> mapFicheFilms;
 	private IMap<String, List<FicheFilm>> mapFicheFilmsByTitle;
 	private AtomicInteger pageNum;
 	private final RateLimiter rateLimiter;
@@ -151,7 +151,7 @@ public class AllocineService {
 		return ficheFilmRepository.findAll();
 	}
 
-	public Optional<FicheFilm> retrieveFicheFilm(int id) {
+	public Optional<FicheFilm> retrieveFicheFilm(Long id) {
 		return ficheFilmRepository.findById(id);
 	}
 
@@ -179,7 +179,7 @@ public class AllocineService {
 		return results;
 	}
 
-	public Optional<FicheFilm> findByFicheFilmId(Integer ficheFilmId) {
+	public Optional<FicheFilm> findByFicheFilmId(Long ficheFilmId) {
 		if (ficheFilmId == null) {
 			return Optional.empty();
 		}
@@ -484,7 +484,7 @@ public class AllocineService {
 
 			if (res.isPresent()) {
 				var id = res.get().data().id();
-				int allocineId;
+				long allocineId;
 				try {
 					allocineId = Integer.parseInt(id);
 				} catch (NumberFormatException e) {
@@ -553,7 +553,7 @@ public class AllocineService {
 
 		logger.debug("Created FicheFilm: title={}, id={}, url={}", link.text(), filmId, url);
 
-		return new FicheFilm(link.text(), Integer.parseInt(filmId), url, pageNumber);
+		return new FicheFilm(link.text(), Long.parseLong(filmId), url, pageNumber);
 	}
 
 	// ==================== Database Operations ====================
@@ -640,7 +640,7 @@ public class AllocineService {
 		return new ScrapingResult(successCount, failureCount, totalSaved, allErrors);
 	}
 
-	public Optional<FicheFilm> findInCacheByFicheFilmId(Integer ficheFilmId) {
+	public Optional<FicheFilm> findInCacheByFicheFilmId(Long ficheFilmId) {
 		FicheFilm ficheFilm = mapFicheFilms.get(ficheFilmId);
 		return Optional.ofNullable(ficheFilm);
 	}
