@@ -26,7 +26,7 @@ eureka:
     
 fichefilm:
   parsing:
-    page: 2
+    page: 1
     cron: 0 44 23 * * ?
     
 hazelcast:

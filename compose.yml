@@ -46,7 +46,7 @@ services:
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
     network_mode: "service:localhost"
-    restart: always
+    restart: unless-stopped
 
   keycloak:
     image: quay.io/keycloak/keycloak:latest
@@ -79,7 +79,6 @@ services:
       postgres:
         condition: service_healthy
     network_mode: "service:localhost"
-    restart: always
 
   config-service:
     build:

@@ -259,6 +259,7 @@ public class AllocineService {
 
 	private int processCritiquePress(Set<FicheFilm> ficheFilms) {
 		List<FicheFilm> toSave = new ArrayList<>();
+		int totalSaved = 0;
 
 		for (FicheFilm ficheFilm : ficheFilms) {
 			try {
@@ -268,13 +269,8 @@ public class AllocineService {
 					if (MapUtils.isNotEmpty(critiques)) {
 						toSave.add(ficheFilm);
 
-						// Save to cache
-						mapFicheFilms.putIfAbsent(ficheFilm.getAllocineFilmId(), ficheFilm);
-
-						// Batch save when reaching batch size
 						if (toSave.size() >= batchSize) {
-							saveFicheFilmBatch(toSave);
-							toSave.clear();
+							totalSaved += flushBatch(toSave);
 						}
 					}
 				}
@@ -284,12 +280,21 @@ public class AllocineService {
 			}
 		}
 
-		// Save remaining items
 		if (!toSave.isEmpty()) {
-			saveFicheFilmBatch(toSave);
+			totalSaved += flushBatch(toSave);
 		}
 
-		return toSave.size();
+		return totalSaved;
+	}
+
+	private int flushBatch(List<FicheFilm> toSave) {
+		int count = toSave.size();
+		saveFicheFilmBatch(toSave);
+		for (FicheFilm film : toSave) {
+			mapFicheFilms.putIfAbsent(film.getAllocineFilmId(), film);
+		}
+		toSave.clear();
+		return count;
 	}
 
 	private boolean shouldProcessFicheFilm(FicheFilm ficheFilm) {
@@ -404,7 +409,7 @@ public class AllocineService {
 			if (critique == null) continue;
 
 			// Extract author
-			String author = evalHolder.select(DIV_EVAL_HOLDER).text();
+			String author = evalHolder.text();
 			if (StringUtils.isNotEmpty(author)) {
 				critique.setAuthor(author);
 			}
