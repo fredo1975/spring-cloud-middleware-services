@@ -4,8 +4,8 @@ import com.hazelcast.core.HazelcastInstance;
 import fr.bluechipit.dvdtheque.allocine.domain.CritiquePresse;
 import fr.bluechipit.dvdtheque.allocine.domain.FicheFilm;
 import fr.bluechipit.dvdtheque.allocine.service.FicheFilmPersistenceService;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,9 +40,6 @@ class CritiquePressePersistenceIntegrationTest {
     @MockitoBean
     private JwtDecoder jwtDecoder;
 
-    @MockitoBean
-    private HazelcastInstance hazelcastInstance;
-
     @Autowired
     private FicheFilmPersistenceService ficheFilmPersistenceService;
 
@@ -52,8 +49,20 @@ class CritiquePressePersistenceIntegrationTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    @PersistenceContext
-    private EntityManager entityManager;
+    @BeforeEach
+    void setUpCleanState() {
+        purgeTables();
+    }
+
+    @AfterEach
+    void tearDownCleanState() {
+        purgeTables();
+    }
+
+    private void purgeTables() {
+        jdbcTemplate.update("DELETE FROM critiquepresse");
+        jdbcTemplate.update("DELETE FROM fichefilm");
+    }
 
     @Test
     void shouldPersistCritiquesAndNormalizeNullOrBlankAuthor() {
@@ -128,7 +137,6 @@ class CritiquePressePersistenceIntegrationTest {
 
     @Test
     void shouldIsolateRequiresNewRollbackOnDuplicateCritiqueConstraint() {
-        // 1. Persiste un film valide dans sa propre transaction (commitée)
         FicheFilm validFilm = new FicheFilm("Impitoyable", 555001, "https://allocine.fr/film-555001", 1);
         ficheFilmPersistenceService.saveBatchOrThrow(List.of(validFilm));
 
@@ -139,7 +147,6 @@ class CritiquePressePersistenceIntegrationTest {
         );
         assertThat(validFilmId).isNotNull();
 
-        // Insère une première critique valide en base
         jdbcTemplate.update(
                 "INSERT INTO critiquepresse (fiche_film_id, news_source, author, body) VALUES (?, ?, ?, ?)",
                 validFilmId,
@@ -148,8 +155,6 @@ class CritiquePressePersistenceIntegrationTest {
                 "Critique initiale"
         );
 
-        // 2. Tente un batch contenant un doublon forcé sur (fiche_film_id, news_source, author)
-        // en contournant le Set en mémoire (ou via un second film avec la même clé)
         TransactionTemplate requiresNewCheck = new TransactionTemplate(transactionManager);
         requiresNewCheck.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
@@ -163,7 +168,6 @@ class CritiquePressePersistenceIntegrationTest {
             );
         })).isInstanceOf(Exception.class);
 
-        // 3. Vérifie que le film initial et sa critique d'origine sont toujours intacts (isolation REQUIRES_NEW)
         Integer filmCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM fichefilm WHERE allocine_film_id = ?",
                 Integer.class,
