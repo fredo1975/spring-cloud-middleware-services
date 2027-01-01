@@ -1,0 +1,33 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-uk-critiquepresse-film-news-source-author
+      author: allocine
+      preConditions:
+        - onFail: HALT
+        - tableExists:
+            schemaName: dvdtheque-allocine-service
+            tableName: critiquepresse
+        - sqlCheck:
+            expectedResult: "0"
+            sql: >
+              SELECT COUNT(*)
+              FROM (
+                SELECT fiche_film_id, news_source, author
+                FROM "dvdtheque-allocine-service".critiquepresse
+                WHERE fiche_film_id IS NOT NULL
+                  AND news_source IS NOT NULL
+                  AND author IS NOT NULL
+                GROUP BY fiche_film_id, news_source, author
+                HAVING COUNT(*) > 1
+              ) dup
+      changes:
+        - addUniqueConstraint:
+            schemaName: dvdtheque-allocine-service
+            tableName: critiquepresse
+            columnNames: fiche_film_id,news_source,author
+            constraintName: uk_critiquepresse_film_news_source_author
+      rollback:
+        - dropUniqueConstraint:
+            schemaName: dvdtheque-allocine-service
+            tableName: critiquepresse
+            constraintName: uk_critiquepresse_film_news_source_author

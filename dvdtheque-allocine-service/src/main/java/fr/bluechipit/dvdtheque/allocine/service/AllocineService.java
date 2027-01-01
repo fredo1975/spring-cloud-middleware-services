@@ -24,16 +24,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheConfig;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 import specifications.filter.PageRequestBuilder;
 import specifications.filter.SpecificationsBuilder;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -48,8 +51,9 @@ import java.util.stream.Collectors;
 public class AllocineService {
 	protected Logger logger = LoggerFactory.getLogger(AllocineService.class);
 
+	private final FicheFilmPersistenceService ficheFilmPersistenceService;
 	private final FicheFilmRepository ficheFilmRepository;
-    private final HazelcastInstance instance;
+	private final HazelcastInstance instance;
 	private final SpecificationsBuilder<FicheFilm> builder;
 	private final ExecutorService fixedThreadPool;
 	private final RestTemplate restTemplate;
@@ -74,7 +78,7 @@ public class AllocineService {
 	private static final String SPAN = "span";
 	private static final String P = "p";
 	private static final String H2 = "h2";
-    private static final String DIV_EVAL_HOLDER = "div.eval-holder";
+	private static final String DIV_EVAL_HOLDER = "div.eval-holder";
 	private static final String DIV_REVIEWS_PRESS_COMMENT = "div.reviews-press-comment";
 
 	// Rating selectors
@@ -102,14 +106,16 @@ public class AllocineService {
 
 	@Autowired
 	public AllocineService(
+			FicheFilmPersistenceService ficheFilmPersistenceService,
 			FicheFilmRepository ficheFilmRepository,
 			HazelcastInstance instance,
 			SpecificationsBuilder<FicheFilm> builder,
 			ExecutorService fixedThreadPool,
 			RestTemplate restTemplate) {
+		this.ficheFilmPersistenceService = ficheFilmPersistenceService;
 		this.ficheFilmRepository = ficheFilmRepository;
 		this.instance = instance;
-        this.builder = builder;
+		this.builder = builder;
 		this.fixedThreadPool = fixedThreadPool;
 		this.rateLimiter = RateLimiter.create(1000.0 / rateLimitMs); // permits per second
 		this.restTemplate = restTemplate;
@@ -126,9 +132,9 @@ public class AllocineService {
 
 	@Transactional(readOnly = true)
 	public org.springframework.data.domain.Page<FicheFilmRec> paginatedSearch(String query,
-																			 Integer offset,
-																			 Integer limit,
-																			 String sort){
+																			  Integer offset,
+																			  Integer limit,
+																			  String sort){
 		PageRequest pageRequest = buildDefaultPageRequest(offset, limit, sort);
 		org.springframework.data.domain.Page<FicheFilm> page = StringUtils.isEmpty(query)
 				? ficheFilmRepository.findAll(pageRequest)
@@ -234,7 +240,7 @@ public class AllocineService {
 			return processPage(page);
 		} catch (Exception e) {
 			logger.error("Error processing page {}", page.getNumPage(), e);
-			return new PageResult(page.getNumPage(), 0, false, e.getMessage());
+			return new PageResult(page.getNumPage(), 0, false, e.getMessage(), List.of(e.getMessage()));
 		}
 	}
 
@@ -245,20 +251,27 @@ public class AllocineService {
 
 		if (CollectionUtils.isEmpty(ficheFilms)) {
 			logger.warn("No films found on page {}", page.getNumPage());
-			return new PageResult(page.getNumPage(), 0, true, null);
+			return new PageResult(page.getNumPage(), 0, true, null, List.of());
 		}
-		int savedCount;
-		synchronized (this){
-			savedCount = processCritiquePress(ficheFilms);
-		}
-		logger.info("Page {} processed: {} films found, {} saved",
-				page.getNumPage(), ficheFilms.size(), savedCount);
 
-		return new PageResult(page.getNumPage(), savedCount, true, null);
+		ProcessCritiqueResult critiqueResult;
+		synchronized (this) {
+			critiqueResult = processCritiquePress(ficheFilms);
+		}
+
+		List<String> errors = critiqueResult.errors();
+		String summaryError = errors.isEmpty() ? null : errors.get(0);
+		boolean success = errors.isEmpty();
+
+		logger.info("Page {} processed: {} films found, {} saved, {} errors",
+				page.getNumPage(), ficheFilms.size(), critiqueResult.savedCount(), errors.size());
+
+		return new PageResult(page.getNumPage(), critiqueResult.savedCount(), success, summaryError, errors);
 	}
 
-	private int processCritiquePress(Set<FicheFilm> ficheFilms) {
+	private ProcessCritiqueResult processCritiquePress(Set<FicheFilm> ficheFilms) {
 		List<FicheFilm> toSave = new ArrayList<>();
+		List<String> errors = new ArrayList<>();
 		int totalSaved = 0;
 
 		for (FicheFilm ficheFilm : ficheFilms) {
@@ -270,31 +283,59 @@ public class AllocineService {
 						toSave.add(ficheFilm);
 
 						if (toSave.size() >= batchSize) {
-							totalSaved += flushBatch(toSave);
+							totalSaved += flushBatch(toSave, errors);
 						}
 					}
 				}
 			} catch (Exception e) {
-				logger.error("Error processing ficheFilm {}: {}",
-						ficheFilm.getAllocineFilmId(), e.getMessage());
+				String msg = "Error processing ficheFilm " + ficheFilm.getAllocineFilmId() + ": " + e.getMessage();
+				errors.add(msg);
+				logger.error(msg, e);
 			}
 		}
 
 		if (!toSave.isEmpty()) {
-			totalSaved += flushBatch(toSave);
+			totalSaved += flushBatch(toSave, errors);
 		}
 
-		return totalSaved;
+		return new ProcessCritiqueResult(totalSaved, List.copyOf(errors));
 	}
 
-	private int flushBatch(List<FicheFilm> toSave) {
-		int count = toSave.size();
-		saveFicheFilmBatch(toSave);
-		for (FicheFilm film : toSave) {
-			mapFicheFilms.putIfAbsent(film.getAllocineFilmId(), film);
-		}
+	private int flushBatch(List<FicheFilm> toSave, List<String> errors) {
+		List<FicheFilm> snapshot = List.copyOf(toSave);
 		toSave.clear();
-		return count;
+
+		try {
+			List<FicheFilm> saved = ficheFilmPersistenceService.saveBatchOrThrow(snapshot);
+			cacheSavedFilms(saved);
+			return saved.size();
+		} catch (DataAccessException batchEx) {
+			logger.warn("Batch save failed ({} films), fallback unitaire: {}",
+					snapshot.size(), batchEx.getMostSpecificCause().getMessage());
+
+			int savedCount = 0;
+			for (FicheFilm film : snapshot) {
+				try {
+					FicheFilm one = ficheFilmPersistenceService.saveBatchOrThrow(List.of(film)).get(0);
+					cacheSavedFilms(List.of(one));
+					savedCount++;
+				} catch (Exception itemEx) {
+					mapFicheFilms.remove(film.getAllocineFilmId());
+					String msg = "Film " + film.getAllocineFilmId() + ": " + itemEx.getMessage();
+					errors.add(msg);
+					logger.error("Failed to persist ficheFilm {}", film.getAllocineFilmId(), itemEx);
+				}
+			}
+			return savedCount;
+		}
+	}
+
+	private void cacheSavedFilms(List<FicheFilm> savedFilms) {
+		for (FicheFilm film : savedFilms) {
+			if (film.getAllocineFilmId() != 0) {
+				mapFicheFilms.put(film.getAllocineFilmId(), film);
+			}
+		}
 	}
 
 	private boolean shouldProcessFicheFilm(FicheFilm ficheFilm) {
@@ -346,16 +387,9 @@ public class AllocineService {
 		Elements reviewSections = document.select(DIV_REVIEWS_PRESS_COMMENT);
 
 		for (Element reviewSection : reviewSections) {
-
-            // Extract news sources
 			Map<Integer, CritiquePresse> tempMap = extractNewsSources(reviewSection, ficheFilm);
-
-			// Extract bodies
 			extractBodies(reviewSection, tempMap);
-
-			// Extract ratings and authors
 			extractRatingsAndAuthors(reviewSection, tempMap);
-
 			critiquesMap.putAll(tempMap);
 		}
 
@@ -408,17 +442,14 @@ public class AllocineService {
 			CritiquePresse critique = critiquesMap.get(index++);
 			if (critique == null) continue;
 
-			// Extract author
 			String author = evalHolder.text();
 			if (StringUtils.isNotEmpty(author)) {
 				critique.setAuthor(author);
 			}
 
-			// Extract rating
 			Double rating = extractRating(evalHolder);
 			critique.setRating(rating);
 
-			// Ensure body is not empty
 			if (StringUtils.isEmpty(critique.getBody())) {
 				critique.setBody("...");
 			}
@@ -437,22 +468,45 @@ public class AllocineService {
 	}
 
 	public Optional<FicheFilm> extractFicheFilm(String title) {
-		String url = BASE_URL + AUTO_COMPLETED_URL + title;
-		SearchResponseDTO response = restTemplate.getForEntity(url, SearchResponseDTO.class).getBody();
-        if(response != null){
-			var res = response.results().stream().filter(f-> StringUtils.equalsIgnoreCase(f.label(), title)).findFirst();
-			if(res.isPresent()){
+		if (StringUtils.isBlank(title)) {
+			return Optional.empty();
+		}
+
+		URI uri = UriComponentsBuilder.fromUriString(BASE_URL + AUTO_COMPLETED_URL + "{title}")
+				.buildAndExpand(title)
+				.encode()
+				.toUri();
+		SearchResponseDTO response = restTemplate.getForEntity(uri, SearchResponseDTO.class).getBody();
+		if (response != null && CollectionUtils.isNotEmpty(response.results())) {
+			var res = response.results().stream()
+					.filter(f -> StringUtils.equalsIgnoreCase(f.label(), title))
+					.findFirst();
+
+			if (res.isPresent()) {
 				var id = res.get().data().id();
-				var ff = new FicheFilm(title,
-						Integer.parseInt(id),
-						"https://www.allocine.fr/film/fichefilm-"+id+"/critiques/presse/", 1000);
-				int saved = processCritiquePress(Set.of(ff));
-				logger.info("Saved {} critiques for film {}", saved, title);
+				int allocineId;
+				try {
+					allocineId = Integer.parseInt(id);
+				} catch (NumberFormatException e) {
+					logger.warn("Invalid AlloCiné film id '{}' for title '{}'", id, title);
+					return Optional.empty();
+				}
+
+				var ff = new FicheFilm(
+						title,
+						allocineId,
+						BASE_URL + CRITIQUE_PRESSE_FILM_BASE_URL + allocineId + CRITIQUE_PRESSE_FILM_END_URL,
+						1000
+				);
+				ProcessCritiqueResult result = processCritiquePress(Set.of(ff));
+				logger.info("Saved {} critiques for film {} (errors: {})",
+						result.savedCount(), title, result.errors());
 				return Optional.of(ff);
 			}
 		}
 		return Optional.empty();
 	}
+
 	private Set<FicheFilm> retrieveAllFicheFilmFromPage(Page page) {
 		try {
 			rateLimiter.acquire();
@@ -551,27 +605,39 @@ public class AllocineService {
 		int successCount = 0;
 		int failureCount = 0;
 		int totalSaved = 0;
+		List<String> allErrors = new ArrayList<>();
 
 		for (Future<PageResult> future : futures) {
 			try {
 				PageResult result = future.get();
+				totalSaved += result.getSavedCount();
+
+				if (!result.getErrors().isEmpty()) {
+					for (String err : result.getErrors()) {
+						allErrors.add("Page " + result.getPageNumber() + ": " + err);
+					}
+				}
+
 				if (result.isSuccess()) {
 					successCount++;
-					totalSaved += result.getSavedCount();
 				} else {
 					failureCount++;
 				}
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
-				logger.error("Scraping task interrupted", e);
+				String msg = "Scraping task interrupted: " + e.getMessage();
+				allErrors.add(msg);
+				logger.error(msg, e);
 				failureCount++;
 			} catch (ExecutionException e) {
-				logger.error("Scraping task failed", e);
+				String msg = "Scraping task failed: " + e.getMessage();
+				allErrors.add(msg);
+				logger.error(msg, e);
 				failureCount++;
 			}
 		}
 
-		return new ScrapingResult(successCount, failureCount, totalSaved);
+		return new ScrapingResult(successCount, failureCount, totalSaved, allErrors);
 	}
 
 	public Optional<FicheFilm> findInCacheByFicheFilmId(Integer ficheFilmId) {
@@ -600,39 +666,57 @@ public class AllocineService {
 		private final int savedCount;
 		private final boolean success;
 		private final String errorMessage;
+		private final List<String> errors;
 
 		public PageResult(int pageNumber, int savedCount, boolean success, String errorMessage) {
+			this(pageNumber, savedCount, success, errorMessage,
+					errorMessage == null ? List.of() : List.of(errorMessage));
+		}
+
+		public PageResult(int pageNumber, int savedCount, boolean success,
+						  String errorMessage, List<String> errors) {
 			this.pageNumber = pageNumber;
 			this.savedCount = savedCount;
 			this.success = success;
 			this.errorMessage = errorMessage;
+			this.errors = errors == null ? List.of() : List.copyOf(errors);
 		}
 
 		public int getPageNumber() { return pageNumber; }
 		public int getSavedCount() { return savedCount; }
 		public boolean isSuccess() { return success; }
 		public String getErrorMessage() { return errorMessage; }
+		public List<String> getErrors() { return errors; }
 	}
 
 	public static class ScrapingResult {
 		private final int successfulPages;
 		private final int failedPages;
 		private final int totalSaved;
+		private final List<String> errors;
 
 		public ScrapingResult(int successfulPages, int failedPages, int totalSaved) {
+			this(successfulPages, failedPages, totalSaved, List.of());
+		}
+
+		public ScrapingResult(int successfulPages, int failedPages, int totalSaved, List<String> errors) {
 			this.successfulPages = successfulPages;
 			this.failedPages = failedPages;
 			this.totalSaved = totalSaved;
+			this.errors = errors == null ? List.of() : List.copyOf(errors);
 		}
 
 		public int getSuccessfulPages() { return successfulPages; }
 		public int getFailedPages() { return failedPages; }
 		public int getTotalSaved() { return totalSaved; }
+		public List<String> getErrors() { return errors; }
 
 		@Override
 		public String toString() {
-			return String.format("ScrapingResult{successful=%d, failed=%d, totalSaved=%d}",
-					successfulPages, failedPages, totalSaved);
+			return String.format("ScrapingResult{successful=%d, failed=%d, totalSaved=%d, errors=%d}",
+					successfulPages, failedPages, totalSaved, errors.size());
 		}
 	}
+
+	private record ProcessCritiqueResult(int savedCount, List<String> errors) {}
 }

@@ -21,6 +21,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.StreamUtils;
@@ -30,6 +32,7 @@ import specifications.filter.SpecificationsBuilder;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +48,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -60,9 +64,11 @@ public class AllocineScrapingParserTest {
     private static final String FILMS_PAGE_2_URL = "https://www.allocine.fr/films/?page=2";
     private static final String SCARFACE_CRITIQUE_URL =
             "https://www.allocine.fr/film/fichefilm-27918/critiques/presse/";
-    private static final String AUTOCOMPLETE_URL =
-            "https://www.allocine.fr/_/autocomplete/scarface";
+    private static final URI AUTOCOMPLETE_URI =
+            URI.create("https://www.allocine.fr/_/autocomplete/scarface");
 
+    @Mock
+    private FicheFilmPersistenceService ficheFilmPersistenceService;
     @Mock
     private FicheFilmRepository ficheFilmRepository;
     @Mock
@@ -86,11 +92,14 @@ public class AllocineScrapingParserTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        doReturn(mapFicheFilms).when(hazelcastInstance).getMap("ficheFilms");
-        doReturn(mapFicheFilmsByTitle).when(hazelcastInstance).getMap("ficheFilmsByTitle");
+        lenient().doReturn(mapFicheFilms).when(hazelcastInstance).getMap("ficheFilms");
+        lenient().doReturn(mapFicheFilmsByTitle).when(hazelcastInstance).getMap("ficheFilmsByTitle");
+        lenient().doAnswer(invocation -> invocation.getArgument(0))
+                .when(ficheFilmPersistenceService).saveBatchOrThrow(anyList());
 
         executorService = mock(java.util.concurrent.ExecutorService.class);
         allocineService = spy(new AllocineService(
+                ficheFilmPersistenceService,
                 ficheFilmRepository,
                 hazelcastInstance,
                 builder,
@@ -246,7 +255,7 @@ public class AllocineScrapingParserTest {
                 "shouldProcessFicheFilm", new Class<?>[]{FicheFilm.class}, film);
 
         assertThat(process).isFalse();
-        verifyNoInteractions(ficheFilmRepository);
+        verifyNoInteractions(ficheFilmRepository, ficheFilmPersistenceService);
     }
 
     @Test
@@ -290,7 +299,7 @@ public class AllocineScrapingParserTest {
         assertThat(result.getSavedCount()).isEqualTo(2);
 
         ArgumentCaptor<List<FicheFilm>> captor = captor();
-        verify(ficheFilmRepository).saveAll(captor.capture());
+        verify(ficheFilmPersistenceService).saveBatchOrThrow(captor.capture());
         assertThat(captor.getValue()).hasSize(2);
     }
 
@@ -304,7 +313,7 @@ public class AllocineScrapingParserTest {
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getSavedCount()).isZero();
-        verify(ficheFilmRepository, never()).saveAll(anyList());
+        verify(ficheFilmPersistenceService, never()).saveBatchOrThrow(anyList());
     }
 
     @Test
@@ -317,7 +326,7 @@ public class AllocineScrapingParserTest {
 
         verify(allocineService).connect(FILMS_PAGE_1_URL);
         verify(allocineService).connect(FILMS_PAGE_2_URL);
-        verify(ficheFilmRepository, times(2)).saveAll(anyList());
+        verify(ficheFilmPersistenceService, times(2)).saveBatchOrThrow(anyList());
     }
 
     // ==================== extractFicheFilm ====================
@@ -325,7 +334,7 @@ public class AllocineScrapingParserTest {
     @Test
     @DisplayName("saves and returns the film when the autocomplete label matches")
     void extractFicheFilm_FoundOnAutocomplete_SavesAndReturnsFilm() throws IOException {
-        when(restTemplate.getForEntity(AUTOCOMPLETE_URL, SearchResponseDTO.class))
+        when(restTemplate.getForEntity(AUTOCOMPLETE_URI, SearchResponseDTO.class))
                 .thenReturn(ResponseEntity.ok(autocompleteResponse("Scarface", "900")));
         doReturn(critiqueDocument).when(allocineService).connect(anyString());
 
@@ -336,26 +345,26 @@ public class AllocineScrapingParserTest {
         assertThat(film.getAllocineFilmId()).isEqualTo(900);
         assertThat(film.getUrl()).isEqualTo("https://www.allocine.fr/film/fichefilm-900/critiques/presse/");
         verify(allocineService).connect("https://www.allocine.fr/film/fichefilm-900/critiques/presse/");
-        verify(ficheFilmRepository).saveAll(anyList());
+        verify(ficheFilmPersistenceService).saveBatchOrThrow(anyList());
     }
 
     @Test
     @DisplayName("returns empty when no autocomplete label matches the title")
     void extractFicheFilm_NoMatchingLabel_ReturnsEmpty() throws IOException {
-        when(restTemplate.getForEntity(anyString(), eq(SearchResponseDTO.class)))
+        when(restTemplate.getForEntity(any(URI.class), eq(SearchResponseDTO.class)))
                 .thenReturn(ResponseEntity.ok(autocompleteResponse("Scarface", "900")));
 
         Optional<FicheFilm> result = allocineService.extractFicheFilm("batman");
 
         assertThat(result).isEmpty();
         verify(allocineService, never()).connect(anyString());
-        verifyNoInteractions(ficheFilmRepository);
+        verifyNoInteractions(ficheFilmPersistenceService);
     }
 
     @Test
     @DisplayName("returns empty when the autocomplete response has no body")
     void extractFicheFilm_NullResponseBody_ReturnsEmpty() throws IOException {
-        when(restTemplate.getForEntity(AUTOCOMPLETE_URL, SearchResponseDTO.class))
+        when(restTemplate.getForEntity(AUTOCOMPLETE_URI, SearchResponseDTO.class))
                 .thenReturn(ResponseEntity.ok(null));
 
         Optional<FicheFilm> result = allocineService.extractFicheFilm("scarface");
@@ -364,6 +373,47 @@ public class AllocineScrapingParserTest {
         verify(allocineService, never()).connect(anyString());
     }
 
+    @Test
+    @DisplayName("batch save failure falls back per film and caches only the succeeded film")
+    void processPage_BatchFailure_FallsBackDeterministicallyByAllocineFilmId() throws Exception {
+        stubConnectByPage();
+
+        DataAccessException batchFailure = new DataIntegrityViolationException("batch constraint violation");
+        DataAccessException filmFailure = new DataIntegrityViolationException("duplicate critique");
+
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            List<FicheFilm> batch = invocation.getArgument(0);
+            if (batch.size() > 1) {
+                throw batchFailure;
+            }
+            FicheFilm single = batch.get(0);
+            if (single.getAllocineFilmId() == 123) {
+                throw filmFailure;
+            }
+            return batch;
+        }).when(ficheFilmPersistenceService).saveBatchOrThrow(anyList());
+
+        AllocineService.PageResult result = (AllocineService.PageResult) invokeAllocine(
+                "processPage", new Class<?>[]{Page.class}, new Page(1));
+
+        assertThat(result.getSavedCount()).isEqualTo(1);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrors())
+                .hasSize(1)
+                .first()
+                .asString()
+                .contains("123");
+
+        // 1 appel batch + 2 appels unitaires
+        verify(ficheFilmPersistenceService, times(3)).saveBatchOrThrow(anyList());
+
+        // Cache Hazelcast : seul 27918 est mis en cache, 123 est explicitement retiré et jamais mis en cache
+        verify(mapFicheFilms).put(eq(27918), any(FicheFilm.class));
+        verify(mapFicheFilms, never()).put(eq(123), any(FicheFilm.class));
+        verify(mapFicheFilms).remove(123);
+        verify(mapFicheFilms, never()).remove(27918);
+    }
     // ==================== Helpers ====================
 
     private void stubConnectByPage() throws IOException {

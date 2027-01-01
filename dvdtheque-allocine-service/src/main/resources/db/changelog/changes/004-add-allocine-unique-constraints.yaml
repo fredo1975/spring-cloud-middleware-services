@@ -1,0 +1,31 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-uk-fichefilm-allocine-film-id
+      author: allocine
+      preConditions:
+        - onFail: HALT
+        - tableExists:
+            schemaName: dvdtheque-allocine-service
+            tableName: fichefilm
+        - sqlCheck:
+            expectedResult: "0"
+            sql: >
+              SELECT COUNT(*)
+              FROM (
+                SELECT allocine_film_id
+                FROM "dvdtheque-allocine-service".fichefilm
+                WHERE allocine_film_id IS NOT NULL
+                GROUP BY allocine_film_id
+                HAVING COUNT(*) > 1
+              ) dup
+      changes:
+        - addUniqueConstraint:
+            schemaName: dvdtheque-allocine-service
+            tableName: fichefilm
+            columnNames: allocine_film_id
+            constraintName: uk_fichefilm_allocine_film_id
+      rollback:
+        - dropUniqueConstraint:
+            schemaName: dvdtheque-allocine-service
+            tableName: fichefilm
+            constraintName: uk_fichefilm_allocine_film_id

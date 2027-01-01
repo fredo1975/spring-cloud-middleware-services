@@ -8,3 +8,9 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/003-add-allocine-indexes.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/changes/004-add-allocine-unique-constraints.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/changes/005-add-critiquepresse-unique-constraint.yaml
+      relativeToChangelogFile: false

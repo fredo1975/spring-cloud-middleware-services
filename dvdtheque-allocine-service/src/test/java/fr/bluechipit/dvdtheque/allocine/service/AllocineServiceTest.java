@@ -34,6 +34,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 public class AllocineServiceTest {
     @Mock
+    private FicheFilmPersistenceService  ficheFilmPersistenceService;
+    @Mock
     private FicheFilmRepository ficheFilmRepository;
 
     @Mock
@@ -66,6 +68,7 @@ public class AllocineServiceTest {
         doReturn(mapFicheFilmsByTitle).when(hazelcastInstance).getMap("ficheFilmsByTitle");
 
         allocineService = new AllocineService(
+                ficheFilmPersistenceService,
                 ficheFilmRepository,
                 hazelcastInstance,
                 builder,

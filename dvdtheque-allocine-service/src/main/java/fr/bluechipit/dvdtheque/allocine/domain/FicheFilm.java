@@ -2,6 +2,7 @@ package fr.bluechipit.dvdtheque.allocine.domain;
 
 import jakarta.persistence.*;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -9,27 +10,43 @@ import java.util.Objects;
 import java.util.Set;
 
 @Entity
-@Table(name = "fichefilm")
+@Table(
+		name = "fichefilm",
+		uniqueConstraints = @UniqueConstraint(
+				name = "uk_fichefilm_allocine_film_id",
+				columnNames = "allocine_film_id"
+		)
+)
 public class FicheFilm implements Serializable{
-	private static final long serialVersionUID = -897598306740993505L;
+	@Serial
+    private static final long serialVersionUID = -897598306740993505L;
+
 	@Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private int id;
+
 	@Column(name="allocine_film_id")
 	private int allocineFilmId;
+
 	@Column(name="url")
 	private String url;
+
 	@Column(name="page_number")
 	private int pageNumber;
+
 	@Column(name="title")
 	private String title;
+
 	@OneToMany(mappedBy = "ficheFilm",cascade = CascadeType.ALL, orphanRemoval = true)
 	private Set<CritiquePresse> critiquePresse = new HashSet<>();
+
 	@Column(name="creation_date")
 	private LocalDateTime creationDate;
+
 	public LocalDateTime getCreationDate() {
 		return creationDate;
 	}
+
 	public FicheFilm() {
 		super();
 	}
@@ -76,16 +93,41 @@ public class FicheFilm implements Serializable{
 	public Set<CritiquePresse> getCritiquePresse() {
 		return critiquePresse;
 	}
-	public void setCritiquePresse(Set<CritiquePresse> critiquePresse) {
-		this.critiquePresse = critiquePresse;
-	}
+
 	public void addCritiquePresse(CritiquePresse critique) {
+		if (critique == null) {
+			return;
+		}
 		this.critiquePresse.add(critique);
+		if (critique.getFicheFilm() != this) {
+			critique.setFicheFilm(this);
+		}
 	}
+
+	public void removeCritiquePresse(CritiquePresse critique) {
+		if (critique == null) {
+			return;
+		}
+		this.critiquePresse.remove(critique);
+		if (critique.getFicheFilm() == this) {
+			critique.setFicheFilm(null);
+		}
+	}
+
+	public void setCritiquePresse(Set<CritiquePresse> critiquePresse) {
+		this.critiquePresse.clear();
+		if (critiquePresse != null) {
+			for (CritiquePresse critique : critiquePresse) {
+				addCritiquePresse(critique);
+			}
+		}
+	}
+
 	@Override
 	public int hashCode() {
 		return Objects.hash(allocineFilmId);
 	}
+
 	@Override
 	public boolean equals(Object obj) {
 		if (this == obj)
@@ -97,6 +139,7 @@ public class FicheFilm implements Serializable{
 		FicheFilm other = (FicheFilm) obj;
 		return Objects.equals(allocineFilmId, other.allocineFilmId);
 	}
+
 	@Override
 	public String toString() {
 		return "FicheFilm [id=" + id + ", allocineFilmId=" + allocineFilmId + ", url=" + url + ", pageNumber="
