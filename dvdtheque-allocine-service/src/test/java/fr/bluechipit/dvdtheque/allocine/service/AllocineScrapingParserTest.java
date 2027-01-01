@@ -209,7 +209,7 @@ public class AllocineScrapingParserTest {
 
         CritiquePresse inrockuptibles = critiqueOf(film, "Les Inrockuptibles");
         assertThat(inrockuptibles.getBody()).isEqualTo("Une mise en scène magistrale.");
-        assertThat(inrockuptibles.getAuthor()).isEqualTo("...");
+        assertThat(inrockuptibles.getAuthor()).isEqualTo("Inconnu");
         assertThat(inrockuptibles.getRating()).isEqualTo(0.0);
 
         CritiquePresse cahiers = critiqueOf(film, "Cahiers du Cinéma");
