@@ -600,7 +600,7 @@ public class FilmService {
 			Film updatedFilm) {
 		Film film = filmSaveService.findFilm(id);
 		if (film == null) {
-			return updatedFilm != null ? updatedFilm : null;
+			return updatedFilm;
 		}
 
 		String baseUrl = environment.getRequiredProperty(ALLOCINE_SERVICE_URL);
